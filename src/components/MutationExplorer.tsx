@@ -495,6 +495,7 @@ export default function MutationExplorer({ initialTab, showInternalTabs = true }
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [selectionHydrated, setSelectionHydrated] = useState(false);
   const [search, setSearch] = useState('');
   const [experiment, setExperiment] = useState<string>(''); // '' = all experiments
   const [registry, setRegistry] = useState<string>('');     // '' = let the API pick the modal registry
@@ -537,6 +538,7 @@ export default function MutationExplorer({ initialTab, showInternalTabs = true }
       const r = localStorage.getItem(REGISTRY_KEY);
       if (r !== null) setRegistry(r);
     } catch {}
+    setSelectionHydrated(true);
   }, [initialTab, showInternalTabs]);
 
   useEffect(() => {
@@ -546,7 +548,10 @@ export default function MutationExplorer({ initialTab, showInternalTabs = true }
     setTab(initialTab);
   }, [initialTab]);
 
-  useEffect(() => { try { localStorage.setItem(SELECTED_KEY, JSON.stringify([...selected])); } catch {} }, [selected]);
+  useEffect(() => {
+    if (!selectionHydrated) return;
+    try { localStorage.setItem(SELECTED_KEY, JSON.stringify([...selected])); } catch {}
+  }, [selected, selectionHydrated]);
   useEffect(() => { try { localStorage.setItem(TAB_KEY, tab); } catch {} }, [tab]);
   // If the active dataset has no barcode data (e.g. the TFMN1 publication snapshot
   // DB omits verAB_barcodes), the Compare Library Variants tab is hidden; make sure
@@ -812,7 +817,7 @@ export default function MutationExplorer({ initialTab, showInternalTabs = true }
             hasBarcodes={data?.stats?.hasBarcodes === true}
           />
         </div>
-        {showInternalTabs && <div className={cn('flex-1 min-h-0 flex flex-col', tab === 'libraryVariants' ? '' : 'hidden')}>
+        {(showInternalTabs || data?.stats?.hasBarcodes) && <div className={cn('flex-1 min-h-0 flex flex-col', tab === 'libraryVariants' ? '' : 'hidden')}>
           <LibraryVariantComparison
             samples={data?.samples ?? []}
             selected={selected}

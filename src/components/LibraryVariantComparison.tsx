@@ -12,6 +12,7 @@ import { projectVariantDataset, VARIANT_GROUP_MODES, type VariantGroupMode } fro
 import type { FigureSpec } from '../lib/figureSpec';
 import ExportFigureMenu from './ExportFigureMenu';
 import ViewInfo from './ViewInfo';
+import Notice from './ViewerNotice';
 
 function cn(...inputs: ClassValue[]) { return twMerge(clsx(inputs)); }
 
@@ -683,17 +684,6 @@ function Stat({ value, label }: { value: string; label: string }) {
 
 function ModeButton({ active, onClick, children, icon }: { active: boolean; onClick: () => void; children: React.ReactNode; icon: React.ReactNode }) {
   return <button type="button" onClick={onClick} data-on={active} className="lims-toggle">{icon}{children}</button>;
-}
-
-function Notice({ tone, title, text }: { tone: 'warn' | 'info'; title: string; text: string }) {
-  return (
-    <div className="flex-1 min-h-0 p-3">
-      <div className={cn('rounded-xl border p-4 text-[12px] leading-relaxed', tone === 'warn' ? 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-900/20 dark:text-amber-200' : 'border-[var(--border)] bg-[var(--surface)] text-[var(--text-soft)]')}>
-        <div className="mb-1 flex items-center gap-2 font-semibold"><AlertTriangle className="h-4 w-4" />{title}</div>
-        <div>{text}</div>
-      </div>
-    </div>
-  );
 }
 
 function SortPriorityRow({ order, onMove, onDisable, onEnable, onReset }: { order: SortKey[]; onMove: (key: SortKey, delta: -1 | 1) => void; onDisable: (key: SortKey) => void; onEnable: (key: SortKey) => void; onReset: () => void }) {

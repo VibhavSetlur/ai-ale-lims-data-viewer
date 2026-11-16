@@ -6,6 +6,7 @@ import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import ExportFigureMenu from './ExportFigureMenu';
 import ViewInfo from './ViewInfo';
+import Notice from './ViewerNotice';
 import { fetchData } from '@/lib/dataSource';
 import type { FigureSpec } from '@/lib/figureSpec';
 
@@ -906,17 +907,6 @@ export default function GrowthCurveComparison(props: GrowthCurveComparisonProps)
 
 function Stat({ value, label }: { value: string; label: string }) {
   return <div className="lims-stat"><span className="lims-stat-val">{value}</span><span className="lims-stat-lbl">{label}</span></div>;
-}
-
-function Notice({ title, text }: { title: string; text: string }) {
-  return (
-    <div className="flex-1 min-h-0 p-3">
-      <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4 text-[12px] leading-relaxed text-[var(--text-soft)]">
-        <div className="mb-1 flex items-center gap-2 font-semibold text-[var(--text)]"><Sparkles className="h-4 w-4 text-[var(--data-grow)]" />{title}</div>
-        <div>{text}</div>
-      </div>
-    </div>
-  );
 }
 
 function SortPriorityRow({ order, onMove, onDisable, onEnable, onReset }: { order: SortKey[]; onMove: (key: SortKey, delta: -1 | 1) => void; onDisable: (key: SortKey) => void; onEnable: (key: SortKey) => void; onReset: () => void }) {
