@@ -484,7 +484,12 @@ function sortSamples(samples: MutationSample[]): MutationSample[] {
   });
 }
 
-export default function MutationExplorer() {
+interface MutationExplorerProps {
+  initialTab?: Tab;
+  showInternalTabs?: boolean;
+}
+
+export default function MutationExplorer({ initialTab, showInternalTabs = true }: MutationExplorerProps) {
   const [tab, setTab] = useState<Tab>('samples');
   const [data, setData] = useState<MutationDataset | null>(null);
   const [loading, setLoading] = useState(true);
@@ -522,14 +527,24 @@ export default function MutationExplorer() {
         // eslint-disable-next-line react-hooks/set-state-in-effect -- Restores browser-local selection.
         setSelected(new Set(JSON.parse(s)));
       }
-      const t = localStorage.getItem(TAB_KEY);
-      if (t === 'compare' || t === 'samples' || t === 'growth' || t === 'libraryVariants' || t === 'dgoaAlleles' || t === 'copynumber') setTab(t);
+      if (!initialTab && showInternalTabs) {
+        const t = localStorage.getItem(TAB_KEY);
+        const validTab = t === 'compare' || t === 'samples' || t === 'growth' || t === 'libraryVariants' || t === 'dgoaAlleles' || t === 'copynumber';
+        if (validTab) setTab(t);
+      }
       const e = localStorage.getItem(EXPERIMENT_KEY);
       if (e !== null) setExperiment(e);
       const r = localStorage.getItem(REGISTRY_KEY);
       if (r !== null) setRegistry(r);
     } catch {}
-  }, []);
+  }, [initialTab, showInternalTabs]);
+
+  useEffect(() => {
+    if (!initialTab) return;
+    // The explicit Dashboard destination outranks a previously persisted inner tab.
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- Applies controlled navigation destination.
+    setTab(initialTab);
+  }, [initialTab]);
 
   useEffect(() => { try { localStorage.setItem(SELECTED_KEY, JSON.stringify([...selected])); } catch {} }, [selected]);
   useEffect(() => { try { localStorage.setItem(TAB_KEY, tab); } catch {} }, [tab]);
@@ -537,6 +552,7 @@ export default function MutationExplorer() {
   // DB omits verAB_barcodes), the Compare Library Variants tab is hidden; make sure
   // we are not stranded ON it (e.g. restored from a prior session) showing a blank pane.
   useEffect(() => {
+    if (showInternalTabs) return;
     if (tab === 'libraryVariants' && data && data.stats && !data.stats.hasBarcodes) {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- Restored tab is unavailable in this snapshot.
       setTab('compare');
@@ -595,7 +611,7 @@ export default function MutationExplorer() {
   return (
     <div className="flex flex-col h-full min-h-0 bg-[var(--surface)] rounded-lg border border-[var(--border)] overflow-hidden" style={{ boxShadow: 'var(--shadow-sm)' }}>
       <div className="flex items-center justify-between border-b border-[var(--border)] px-2">
-        <div className="flex min-w-0 items-stretch overflow-x-auto">
+        {showInternalTabs && <div className="flex min-w-0 items-stretch overflow-x-auto">
           <TabButton active={tab === 'samples'} onClick={() => setTab('samples')} icon={<FlaskConical className="w-3.5 h-3.5" />} tour="tab-samples">
             Sample Selection
             <span className="ml-1.5 px-1.5 py-0.5 rounded text-[10px] bg-[var(--surface-3)] text-[var(--text-soft)] tabular-nums">{data?.samples.length ?? 0}</span>
@@ -632,7 +648,7 @@ export default function MutationExplorer() {
               <span className="ml-1.5 px-1.5 py-0.5 rounded text-[10px] tabular-nums lims-pill-cn">{data!.stats!.cnRegionCount}</span>
             )}
           </TabButton>
-        </div>
+        </div>}
         {<div className="flex items-center gap-1.5 pr-1" data-tour="experiment-controls">
           <label className="flex items-center gap-1.5 text-[11px] text-[var(--text-soft)]">
             <span className="lims-label">Experiment</span>
@@ -752,9 +768,16 @@ export default function MutationExplorer() {
       )}
 
       <div className="flex-1 min-h-0 flex flex-col">
+        {!showInternalTabs && tab === 'libraryVariants' && data && !data.stats?.hasBarcodes ? (
+          <div className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center text-sm text-[var(--text-soft)]" role="status">
+            <AlertCircle className="h-6 w-6" aria-hidden="true" />
+            <h2 className="font-semibold text-[var(--text)]">verAB variant data unavailable</h2>
+            <p>This dataset does not include this assay. Unavailable data does not indicate biological absence.</p>
+          </div>
+        ) : null}
         {/* Keep tabs mounted so their state (filters, scroll, selection)
             persists when the user flips between them. Hidden via CSS only. */}
-        <div className={cn('flex-1 min-h-0 flex flex-col', tab === 'samples' ? '' : 'hidden')}>
+        <div className={cn('flex-1 min-h-0 flex flex-col', tab === 'samples' || (!showInternalTabs && tab !== 'libraryVariants' && tab !== 'dgoaAlleles') ? '' : 'hidden')}>
           <SampleSelectionPanel
             samples={data?.samples ?? []}
             mutations={data?.mutations ?? []}
@@ -789,14 +812,22 @@ export default function MutationExplorer() {
             hasBarcodes={data?.stats?.hasBarcodes === true}
           />
         </div>
-        <div className={cn('flex-1 min-h-0 flex flex-col', tab === 'libraryVariants' ? '' : 'hidden')}>
+        {showInternalTabs && <div className={cn('flex-1 min-h-0 flex flex-col', tab === 'libraryVariants' ? '' : 'hidden')}>
           <LibraryVariantComparison
             samples={data?.samples ?? []}
             selected={selected}
             loading={loading}
           />
+        </div>}
+        <div className={cn('flex-1 min-h-0 flex flex-col', tab === 'dgoaAlleles' ? '' : 'hidden')}>
+          {!showInternalTabs && error ? (
+            <div className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center text-sm text-[var(--text-soft)]" role="status">
+              <AlertCircle className="h-6 w-6" aria-hidden="true" />
+              <h2 className="font-semibold text-[var(--text)]">dgoA allele data unavailable</h2>
+              <p>The dgoA assay data could not be loaded. This does not indicate biological absence.</p>
+            </div>
+          ) : <DgoAAlleleComparison selected={selected} />}
         </div>
-        <div className={cn('flex-1 min-h-0 flex flex-col', tab === 'dgoaAlleles' ? '' : 'hidden')}><DgoAAlleleComparison selected={selected} /></div>
          <div className={cn('flex-1 min-h-0 flex flex-col', tab === 'copynumber' ? '' : 'hidden')}>
           <CopyNumberPanel
             samples={data?.samples ?? []}
