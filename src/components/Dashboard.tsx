@@ -380,24 +380,25 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
     <div className="flex flex-col h-full w-full">
       {/* Top header */}
       <header className="bg-[var(--surface)] border-b border-[var(--border)] px-4 py-2 flex items-center justify-between shrink-0 z-20" style={{ boxShadow: 'var(--shadow-sm)' }}>
-        <div className="flex items-center gap-3">
-          <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="flex items-center gap-2.5 flex-shrink-0">
             <div className="w-7 h-7 rounded-md bg-[var(--accent-600)] flex items-center justify-center text-white font-bold text-[13px] tracking-tight" style={{ boxShadow: 'var(--shadow-sm)' }}>Æ</div>
-            <div className="leading-none">
-              <h1 className="text-[13px] font-semibold text-[var(--text)] tracking-tight">AI-ALE Project Homepage : AI Driven Evolutionary Engineering of Acinetobacter baylyi ADP1</h1>
+            <div className="leading-none min-w-0">
+              <h1 className="text-[13px] font-semibold text-[var(--text)] tracking-tight truncate max-w-[600px]" title="AI-ALE Project Homepage : AI Driven Evolutionary Engineering of Acinetobacter baylyi ADP1">AI-ALE Project Homepage : AI Driven Evolutionary Engineering of Acinetobacter baylyi ADP1</h1>
             </div>
           </div>
               <div className="relative" ref={versionRef}>
                 <button
                   onClick={() => setShowVersionInfo(s => !s)}
-                  className="flex items-center gap-1.5 px-2 py-1 rounded-md border border-[var(--border)] bg-[var(--surface-2)] hover:bg-[var(--surface-3)] transition-colors"
+                  className="lims-toolbtn"
+                  data-on={showVersionInfo}
                   title={`${channelInfo.label} ${buildInfo.version}`}
                 >
                   <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--accent-700)]">{displayChannel}</span>
                   <span className="text-[11px] font-semibold text-[var(--text)] tabular-nums">v{buildInfo.version}</span>
                 </button>
                 {showVersionInfo && (
-                  <div className="absolute left-0 top-full mt-1 w-[22rem] bg-[var(--surface)] rounded-lg border border-[var(--border)] z-50 p-3 text-[11.5px] text-[var(--text)]" style={{ boxShadow: 'var(--shadow-md)' }}>
+                  <div className="absolute left-0 top-full mt-1 w-[22rem] bg-[var(--surface)] rounded-lg border border-[var(--border)] z-50 p-3 text-[11.5px] text-[var(--text)] lims-popover">
                     <div className="flex items-start justify-between gap-3 mb-2">
                       <div>
                         <h3 className="text-xs font-semibold text-[var(--text)]">Viewer version</h3>
@@ -430,13 +431,13 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
               </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-shrink-0">
           {/* System status cluster — quiet, right-aligned metadata */}
           <div className="hidden md:flex items-center gap-1.5 mr-1">
             <div className="relative" ref={dbSwitcherRef}>
               <button
                 onClick={() => setShowDbSwitcher(!showDbSwitcher)}
-                className="flex items-center gap-1.5 px-2 py-1 rounded-md hover:bg-[var(--surface-3)] transition-colors"
+                className="lims-toolbtn"
                 title={dbType === 'sqlite' ? dbPath : `${mysqlHost}:${mysqlPort}/${mysqlDatabase}`}
               >
                 {dbType === 'mysql'
@@ -492,13 +493,13 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
             {/* Mirror snapshot badge */}
             <div className="relative" ref={mirrorRef}>
               <button onClick={() => setShowMirror(s => !s)}
-                className="flex items-center gap-1.5 px-2 py-1 rounded-md hover:bg-[var(--surface-3)] transition-colors text-[11px]"
+                className="lims-toolbtn"
                 title={mirrorInfo?.path || 'LIMS mirror snapshot'}>
                 <Clock className="w-3.5 h-3.5 text-[var(--text-faint)]" />
                 <span className="font-medium text-[var(--text-soft)] tabular-nums">{mirrorInfo?.snapshot_at ? formatSnapshot(mirrorInfo.snapshot_at) : 'no snapshot'}</span>
               </button>
               {showMirror && mirrorInfo && (
-                <div className="absolute right-0 top-full mt-1 w-80 bg-[var(--surface)] rounded-lg border border-[var(--border)] z-50 p-3 text-[11.5px] text-[var(--text)]" style={{ boxShadow: 'var(--shadow-md)' }}>
+                <div className="absolute right-0 top-full mt-1 w-80 bg-[var(--surface)] rounded-lg border border-[var(--border)] z-50 p-3 text-[11.5px] text-[var(--text)] lims-popover">
                   <h3 className="text-xs font-semibold text-[var(--text)] mb-2">LIMS Mirror Snapshot</h3>
                   <div className="space-y-1">
                     <div><span className="text-[var(--text-soft)]">Driver:</span> <span className="lims-id">{mirrorInfo.driver}</span></div>
