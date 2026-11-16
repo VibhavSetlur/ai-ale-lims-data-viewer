@@ -5,6 +5,7 @@ import { AlertTriangle, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Loade
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import { fetchData } from '@/lib/dataSource';
+import Notice, { ViewerLoading } from './ViewerNotice';
 import {
   OTHER_GROUP_ID,
   dgoaAlignment,
@@ -31,6 +32,7 @@ type Metric = 'relative' | 'total';
 
 interface DgoAAlleleComparisonProps {
   selected: Set<string>;
+  onPickSamples?: () => void;
 }
 
 const COL_W = 42;
@@ -64,9 +66,10 @@ function clipLabel(label: string, max = 22): string {
   return label.length > max ? `${label.slice(0, max - 1)}\u2026` : label;
 }
 
-export default function DgoAAlleleComparison({ selected }: DgoAAlleleComparisonProps) {
+export default function DgoAAlleleComparison({ selected, onPickSamples }: DgoAAlleleComparisonProps) {
   const [data, setData] = useState<DgoADataset | null>(null);
   const [loading, setLoading] = useState(true);
+  const [retry, setRetry] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [mode, setMode] = useState<DgoAGroupMode>('aa');
   const [topN, setTopN] = useState(50);
@@ -81,6 +84,7 @@ export default function DgoAAlleleComparison({ selected }: DgoAAlleleComparisonP
 
   useEffect(() => {
     let alive = true;
+    setLoading(true); setError(null); setData(null);
     fetchData('/api/dgoa-alleles')
       .then(async response => {
         const json = (await response.json()) as DgoADataset;
@@ -96,7 +100,7 @@ export default function DgoAAlleleComparison({ selected }: DgoAAlleleComparisonP
     return () => {
       alive = false;
     };
-  }, []);
+  }, [retry]);
 
   useEffect(() => {
     setView(mode);
@@ -184,45 +188,32 @@ export default function DgoAAlleleComparison({ selected }: DgoAAlleleComparisonP
   const ticks = [0, 0.25, 0.5, 0.75, 1];
 
   function renderBody() {
-    if (loading) {
-      return (
-        <div className="flex items-center gap-2 text-sm text-[var(--text-soft)]">
-          <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Loading dgoA allele composition
-        </div>
-      );
-    }
-    if (error) {
-      return (
-        <div role="alert" className="flex items-start gap-2 rounded-lg border border-amber-300/60 bg-amber-50/70 p-3 text-sm text-amber-900">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-          <span>I could not load the dgoA allele composition: {error}</span>
-        </div>
-      );
-    }
-    if (coverageWarning) {
-      return (
-        <div role="alert" className="rounded-lg border border-amber-300/60 bg-amber-50/70 p-3 text-sm text-amber-900">
-          This snapshot does not include the dgoA allele measurement tables, so I have nothing to chart.
-        </div>
-      );
-    }
-    if (measurements.length === 0) {
-      return <p className="text-sm text-[var(--text-soft)]">No dgoA allele measurements are available for this snapshot.</p>;
-    }
-    if (selected.size === 0) {
-      return (
-        <p className="text-sm text-[var(--text-soft)]">
-          Select samples in the Sample Selection panel to compare dgoA composition.
-        </p>
-      );
-    }
-    if (composition.samples.length === 0) {
-      return (
-        <p className="text-sm text-[var(--text-soft)]">
-          I found no dgoA allele measurements for the selected samples.
-        </p>
-      );
-    }
+    if (loading) return <ViewerLoading label="Loading dgoA allele composition…" />;
+    if (error) return <Notice tone="warn" title="Could not load dgoA allele composition" text={error} onRetry={() => setRetry(value => value + 1)} />;
+    if (coverageWarning) return <Notice
+      state="source-empty"
+      title="dgoA allele data unavailable"
+      text="This snapshot does not include the dgoA allele measurement tables. Unavailable data does not indicate biological absence."
+    />;
+    if (measurements.length === 0) return <Notice
+      state="source-empty"
+      title="No dgoA allele measurements"
+      text="No allele measurements were returned for this snapshot. This does not indicate biological absence."
+    />;
+    if (selected.size === 0) return <Notice
+      state="selection-empty"
+      title="Select samples to compare dgoA composition"
+      text="Choose samples in Sample Selection, then return to compare their alleles."
+      actionLabel="Choose samples"
+      onClearFilters={onPickSamples}
+    />;
+    if (composition.samples.length === 0) return <Notice
+      state="filtered-empty"
+      title="No dgoA allele measurements for the selected samples"
+      text="The snapshot has measurements, but none match this sample selection. Unavailable measurements are not biological absence."
+      actionLabel="Choose samples"
+      onClearFilters={onPickSamples}
+    />;
 
     return (
       <>
@@ -232,10 +223,10 @@ export default function DgoAAlleleComparison({ selected }: DgoAAlleleComparisonP
           <span>{composition.groups.filter(group => !group.isOther).length} named variants</span>
           <span aria-hidden="true">|</span>
           <span>relative abundance is computed per sample</span>
-          {missingSamples > 0 && <span className="text-amber-700">{missingSamples} selected sample(s) have no dgoA measurements</span>}
+          {missingSamples > 0 && <Notice state="partial" title="Partial dgoA allele data" text={`${missingSamples} selected sample(s) have no dgoA measurements. Available samples remain plotted; missing measurements do not indicate biological absence.`} />}
         </div>
 
-        <div ref={figureRef} className="relative overflow-x-auto rounded-xl border border-[var(--border)] bg-[var(--surface)] p-2">
+        <div ref={figureRef} role="region" aria-label="dgoA composition — scroll horizontally for all samples" tabIndex={0} className="relative min-w-0 overflow-x-auto rounded-xl border border-[var(--border)] bg-[var(--surface)] p-2">
           <svg role="img" aria-label={`dgoA allele composition stacked bars for ${composition.samples.length} samples`} width={chartWidth} height={chartHeight} className="block">
             {ticks.map(tick => {
               const y = baseY - tick * PLOT_H;
@@ -369,6 +360,7 @@ export default function DgoAAlleleComparison({ selected }: DgoAAlleleComparisonP
           </div>
         </div>
 
+        {isolated.size > 0 && alignment.rows.length === 0 && <Notice state="filtered-empty" title="No allele alignment matches the current filters" text="The isolated alleles have no alignment rows for this sample selection. Clear isolation to inspect all alleles." onClearFilters={() => setIsolated(new Set())} />}
         {isolated.size > 0 && (
           <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3">
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
@@ -558,11 +550,7 @@ export default function DgoAAlleleComparison({ selected }: DgoAAlleleComparisonP
         </details>
         {topN > 0 && <span className="lims-chip self-start">Top {topN} variants per sample</span>}
 
-        {warnings.map(warning => (
-          <div key={warning} role="alert" className="rounded-lg border border-amber-300/60 bg-amber-50/70 p-2 text-[11px] text-amber-900">
-            {warning}
-          </div>
-        ))}
+        {!loading && !error && warnings.length > 0 && <Notice state="partial" title="dgoA snapshot coverage notes" text={warnings.join(' ')} />}
 
         {renderBody()}
         <footer className="text-[12px] text-[var(--text-soft)]">Source: loaded read-only dgoA allele snapshot; composition is per Seqsample / Seqorder. Unavailable measurements do not indicate biological absence.</footer>

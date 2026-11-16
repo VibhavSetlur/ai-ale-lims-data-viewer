@@ -8,6 +8,7 @@ import {
   TrendingUp, Dna, ExternalLink, Layers, Sparkles,
 } from 'lucide-react';
 import GrowthCurveComparison from './GrowthCurveComparison';
+import Notice, { ViewerLoading } from './ViewerNotice';
 import ViewInfo from './ViewInfo';
 import LibraryVariantComparison from './LibraryVariantComparison';
 import DgoAAlleleComparison from './DgoAAlleleComparison';
@@ -493,6 +494,7 @@ export default function MutationExplorer({ initialTab, showInternalTabs = true }
   const [tab, setTab] = useState<Tab>('samples');
   const [data, setData] = useState<MutationDataset | null>(null);
   const [loading, setLoading] = useState(true);
+  const loadEpoch = useRef(0);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [selectionHydrated, setSelectionHydrated] = useState(false);
@@ -571,6 +573,7 @@ export default function MutationExplorer({ initialTab, showInternalTabs = true }
   useEffect(() => { try { localStorage.setItem(REGISTRY_KEY, registry); } catch {} }, [registry]);
 
   const load = async (expFilter: string, regFilter: string) => {
+    const epoch = ++loadEpoch.current;
     setLoading(true); setError(null);
     try {
       const qs = new URLSearchParams();
@@ -579,16 +582,20 @@ export default function MutationExplorer({ initialTab, showInternalTabs = true }
       const url = qs.toString() ? `/api/mutations?${qs.toString()}` : '/api/mutations';
       const res = await fetchData(url);
       const json = await res.json();
+      if (epoch !== loadEpoch.current) return;
+      if (!res.ok && !json.error) throw new Error(`HTTP ${res.status}`);
       if (json.error) { setError(json.error); setData({ samples: [], mutations: [], experiments: [] }); }
       else setData(json as MutationDataset);
     } catch (e) {
+      if (epoch !== loadEpoch.current) return;
       setError(e instanceof Error ? e.message : 'Failed to load mutation dataset');
       setData({ samples: [], mutations: [], experiments: [] });
-    } finally { setLoading(false); }
+    } finally { if (epoch === loadEpoch.current) setLoading(false); }
   };
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- Starts request-driven mutation loading.
     load(experiment, registry);
+    return () => { ++loadEpoch.current; };
   }, [experiment, registry]);
 
   // Changing the experiment also resets the registry: the set of available
@@ -614,7 +621,7 @@ export default function MutationExplorer({ initialTab, showInternalTabs = true }
   }, [data]);
 
   return (
-    <div className="flex flex-col h-full min-h-0 bg-[var(--surface)] rounded-lg border border-[var(--border)] overflow-hidden" style={{ boxShadow: 'var(--shadow-sm)' }}>
+    <div data-viewer-root className="flex flex-col h-full min-h-0 bg-[var(--surface)] rounded-lg border border-[var(--border)] overflow-hidden" style={{ boxShadow: 'var(--shadow-sm)' }}>
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] px-3 py-2">
         {showInternalTabs && <div className="flex min-w-0 items-stretch overflow-x-auto">
           <TabButton active={tab === 'samples'} onClick={() => setTab('samples')} icon={<FlaskConical className="w-3.5 h-3.5" />} tour="tab-samples">
@@ -748,16 +755,8 @@ export default function MutationExplorer({ initialTab, showInternalTabs = true }
         </div>
       )}
 
-      {error && (
-        <div className="flex items-start gap-2 m-3 p-2.5 bg-amber-50 dark:bg-amber-900/20 text-amber-800 dark:text-amber-200 text-[12px] rounded border border-amber-200 dark:border-amber-800">
-          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-          <div>
-            <div className="font-medium">Could not load mutation dataset.</div>
-            <div className="text-[11px] mt-0.5 opacity-80">{error}</div>
-            <div className="text-[11px] mt-1 opacity-80">Pulled from the <span className="font-mono">Mutations</span> table in the configured LIMS database. Check that <span className="font-mono">SQLITE_PATH</span> / <span className="font-mono">MYSQL_URL</span> points at the mirror that contains the breseq calls.</div>
-          </div>
-        </div>
-      )}
+      {error && <Notice tone="warn" title="Could not load mutation dataset." text={`${error} Pulled from the Mutations table in the configured LIMS database. Check that SQLITE_PATH / MYSQL_URL points at the mirror containing the breseq calls.`} onRetry={() => load(experiment, registry)} />}
+      {!loading && !error && (data?.warnings?.length ?? 0) > 0 && <Notice state="partial" title="Mutation dataset coverage notes" text={`${data!.warnings!.join(' ')} Unavailable measurements do not indicate biological absence.`} />}
 
       {/* Dataset notes only render when toggled; they never steal table space. */}
       {!error && showNotes && data?.warnings && data.warnings.length > 0 && (
@@ -772,17 +771,20 @@ export default function MutationExplorer({ initialTab, showInternalTabs = true }
         </div>
       )}
 
-      <div className="flex-1 min-h-0 flex flex-col">
-        {!showInternalTabs && tab === 'libraryVariants' && data && !data.stats?.hasBarcodes ? (
-          <div className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center text-sm text-[var(--text-soft)]" role="status">
-            <AlertCircle className="h-6 w-6" aria-hidden="true" />
-            <h2 className="font-semibold text-[var(--text)]">verAB variant data unavailable</h2>
-            <p>This dataset does not include this assay. Unavailable data does not indicate biological absence.</p>
+      <div className={cn('flex-1 min-h-0 flex flex-col', error && 'hidden')}>
+        {!loading && !showInternalTabs && tab === 'libraryVariants' && data && !data.stats?.hasBarcodes ? (
+          <div className="flex-1 min-h-0 p-3">
+            <Notice
+              state="source-empty"
+              title="verAB variant data unavailable"
+              text="This dataset does not include this assay. Unavailable data does not indicate biological absence."
+            />
           </div>
         ) : null}
+        {loading && <ViewerLoading label="Loading mutation dataset…" />}
         {/* Keep tabs mounted so their state (filters, scroll, selection)
             persists when the user flips between them. Hidden via CSS only. */}
-        <div className={cn('flex-1 min-h-0 flex flex-col', tab === 'samples' || (!showInternalTabs && tab !== 'libraryVariants' && tab !== 'dgoaAlleles') ? '' : 'hidden')}>
+        <div className={cn('flex-1 min-h-0 flex flex-col', !loading && (tab === 'samples' || (!showInternalTabs && tab !== 'libraryVariants' && tab !== 'dgoaAlleles')) ? '' : 'hidden')}>
           <SampleSelectionPanel
             samples={data?.samples ?? []}
             mutations={data?.mutations ?? []}
@@ -795,7 +797,7 @@ export default function MutationExplorer({ initialTab, showInternalTabs = true }
             hasBarcodes={data?.stats?.hasBarcodes === true}
           />
         </div>
-        <div className={cn('flex-1 min-h-0 flex flex-col', tab === 'compare' ? '' : 'hidden')}>
+        <div className={cn('flex-1 min-h-0 flex flex-col', !loading && tab === 'compare' ? '' : 'hidden')}>
           <ComparativePanel
             samples={data?.samples ?? []}
             mutations={data?.mutations ?? []}
@@ -806,7 +808,7 @@ export default function MutationExplorer({ initialTab, showInternalTabs = true }
             forceMetric={forceMetric}
           />
         </div>
-        <div className={cn('flex-1 min-h-0 flex flex-col', tab === 'growth' ? '' : 'hidden')}>
+        <div className={cn('flex-1 min-h-0 flex flex-col', !loading && tab === 'growth' ? '' : 'hidden')}>
           <GrowthCurveComparison
             samples={data?.samples ?? []}
             selected={selected}
@@ -817,23 +819,18 @@ export default function MutationExplorer({ initialTab, showInternalTabs = true }
             hasBarcodes={data?.stats?.hasBarcodes === true}
           />
         </div>
-        {(showInternalTabs || data?.stats?.hasBarcodes) && <div className={cn('flex-1 min-h-0 flex flex-col', tab === 'libraryVariants' ? '' : 'hidden')}>
+        {(showInternalTabs || data?.stats?.hasBarcodes) && <div className={cn('flex-1 min-h-0 flex flex-col', !loading && tab === 'libraryVariants' ? '' : 'hidden')}>
           <LibraryVariantComparison
+            onPickSamples={() => setTab('samples')}
             samples={data?.samples ?? []}
             selected={selected}
             loading={loading}
           />
         </div>}
-        <div className={cn('flex-1 min-h-0 flex flex-col', tab === 'dgoaAlleles' ? '' : 'hidden')}>
-          {!showInternalTabs && error ? (
-            <div className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center text-sm text-[var(--text-soft)]" role="status">
-              <AlertCircle className="h-6 w-6" aria-hidden="true" />
-              <h2 className="font-semibold text-[var(--text)]">dgoA allele data unavailable</h2>
-              <p>The dgoA assay data could not be loaded. This does not indicate biological absence.</p>
-            </div>
-          ) : <DgoAAlleleComparison selected={selected} />}
+        <div className={cn('flex-1 min-h-0 flex flex-col', !loading && tab === 'dgoaAlleles' ? '' : 'hidden')}>
+          <DgoAAlleleComparison selected={selected} onPickSamples={() => setTab('samples')} />
         </div>
-         <div className={cn('flex-1 min-h-0 flex flex-col', tab === 'copynumber' ? '' : 'hidden')}>
+         <div className={cn('flex-1 min-h-0 flex flex-col', !loading && tab === 'copynumber' ? '' : 'hidden')}>
           <CopyNumberPanel
             samples={data?.samples ?? []}
             selected={selected}
@@ -1351,15 +1348,11 @@ function SampleSelectionPanel({
           </thead>
           <tbody>
             {loading && (
-              <tr><td colSpan={hasBarcodes ? 12 : 11} className="px-4 py-8 text-center text-slate-400 dark:text-gray-500">Loading…</td></tr>
+              <tr><td colSpan={hasBarcodes ? 12 : 11}><ViewerLoading label="Loading mutation samples…" /></td></tr>
             )}
             {!loading && filtered.length === 0 && (
-              <tr><td colSpan={hasBarcodes ? 12 : 11} className="px-4 py-8 text-center text-slate-400 dark:text-gray-500">
-                {samples.length === 0
-                  ? 'No mutation samples available.'
-                  : anyFilterActive
-                    ? 'No samples match the current filters. Try clearing some.'
-                    : 'No samples match your filter.'}
+              <tr><td colSpan={hasBarcodes ? 12 : 11}>
+                <Notice state={samples.length === 0 ? 'source-empty' : 'filtered-empty'} title={samples.length === 0 ? 'No mutation samples available.' : 'No samples match the current filters'} text={samples.length === 0 ? 'The loaded snapshot contains no samples for this experiment and registry. Missing data does not indicate biological absence.' : 'Clear search, selected-only, transfer, and chip filters to restore the loaded samples.'} onClearFilters={samples.length > 0 ? () => { clearAllFilters(); setSearch(''); } : undefined} />
               </td></tr>
             )}
             {!loading && grouped.map(group => {
@@ -1974,25 +1967,18 @@ function ComparativePanel({
     URL.revokeObjectURL(url);
   };
 
-  if (loading && selectedSamples.length === 0) {
-    return (
-      <div className="flex-1 flex items-center justify-center text-slate-400 dark:text-gray-500 text-sm">
-        Loading mutation dataset…
-      </div>
-    );
-  }
+  if (loading) return <ViewerLoading label="Loading mutation comparison…" />;
 
   if (selectedSamples.length === 0) {
     return (
-      <div className="flex-1 flex items-center justify-center text-slate-500 dark:text-gray-400 text-sm flex-col gap-3 p-6">
-        <GitCompare className="w-10 h-10 text-slate-300 dark:text-gray-600" />
-        <p className="font-medium text-slate-600 dark:text-gray-300">Nothing to compare yet</p>
-        <p className="text-[12px] text-center max-w-sm text-slate-500 dark:text-gray-400">
-          Choose two or more samples and their mutations line up side by side here, one column per sample, so you can spot which calls appear, disappear, or shift in frequency across the time course.
-        </p>
-        <button onClick={onJumpToSelection} className="px-3 py-1.5 text-[12px] bg-blue-600 text-white rounded hover:bg-blue-700 font-medium">
-          Pick samples →
-        </button>
+      <div className="flex-1 min-h-0 p-3">
+        <Notice
+          state="selection-empty"
+          title="Nothing to compare yet"
+          text="Choose two or more samples in the Samples tab and their mutations line up side by side here, one column per sample, so you can spot which calls appear, disappear, or shift in frequency across the time course."
+          actionLabel="Pick samples"
+          onClearFilters={onJumpToSelection}
+        />
       </div>
     );
   }
@@ -2389,12 +2375,8 @@ function ComparativePanel({
           {/* Scrollable mutation rows */}
           <tbody>
             {renderedMutations.length === 0 && (
-              <tr><td colSpan={visibleSamples.length + 1} className="px-4 py-8 text-center text-slate-400 dark:text-gray-500">
-                {mutations.length === 0
-                  ? 'No mutations in the dataset.'
-                  : compareMutationsOnly
-                    ? 'No checked mutations match the current filters. Check rows or toggle "show all".'
-                    : 'No mutations match the current filters.'}
+              <tr><td colSpan={visibleSamples.length + 1}>
+                <Notice state={mutations.length === 0 ? 'source-empty' : 'filtered-empty'} title={mutations.length === 0 ? 'No mutations in the dataset.' : 'No mutations match the current filters'} text={mutations.length === 0 ? 'No mutation rows were returned for this snapshot and registry. Missing measurements are not biological absence.' : 'Clear mutation text, metric, SNP types, minimum thresholds, empty-row filters, and checked-only restrictions to restore rows.'} onClearFilters={mutations.length > 0 ? () => { setMutFilter(''); setMetricFilter('all'); setMinPresence(0); setMinFreq(0); setSnpTypes(new Set()); setHideEmpty(false); setHideEmptySamples(false); setCompareMutationsOnly(false); } : undefined} />
               </td></tr>
             )}
             {renderedMutations.map(m => {
@@ -4722,9 +4704,7 @@ function CopyNumberPanel({
     URL.revokeObjectURL(url);
   };
 
-  if (loading && cnRows.length === 0) {
-    return <div className="flex-1 flex items-center justify-center text-slate-400 dark:text-gray-500 text-sm">Loading copy-number data…</div>;
-  }
+  if (loading) return <ViewerLoading label="Loading copy-number data…" />;
 
   if (cnRegionCount === 0 || cnRows.length === 0) {
     // Copy numbers only exist for certain experiments (the dgoA* amplification
@@ -4736,24 +4716,17 @@ function CopyNumberPanel({
     const target = loadable[0] ?? 'TFMN1';
     const onCnExperiment = CN_EXPERIMENTS.includes(currentExperiment);
     return (
-      <div className="flex-1 flex flex-col items-center justify-center gap-3 p-6 text-center text-[var(--text-soft)] text-sm">
-        <Dna className="w-10 h-10 text-[var(--data-cn)]" />
-        <p className="max-w-md">
-          {onCnExperiment
-            ? <>No copy-number rows came back for <span className="lims-id">{currentExperiment}</span> in the current registry. The <span className="lims-id">Copy_numbers</span> table may not cover the selected samples.</>
-            : <>No copy-number data in the current view. Copy numbers (the <span className="lims-id">dgoA*</span> amplification series) are recorded per sequenced sample in the <span className="lims-id">Copy_numbers</span> table and only exist in the <span className="font-semibold text-[var(--text)]">TFMN1</span> and <span className="font-semibold text-[var(--text)]">TFMN4</span> experiments.</>}
-        </p>
-        <div className="flex items-center gap-2">
-          {!onCnExperiment && (
-            <button onClick={() => onLoadExperiment(target)} className="lims-btn lims-btn-primary">
-              Load {target} copy numbers
-            </button>
-          )}
-          <button onClick={onPickSamples} className="lims-btn lims-btn-ghost">
-            Go to Sample Selection
-          </button>
-        </div>
-      </div>
+      <Notice
+        state="source-empty"
+        title={onCnExperiment
+          ? `No copy-number rows for ${currentExperiment} in the current registry`
+          : 'No copy-number data in the current view'}
+        text={onCnExperiment
+          ? `The Copy_numbers table may not cover the selected samples.`
+          : 'Copy numbers (the dgoA* amplification series) are recorded per sequenced sample in the Copy_numbers table and only exist in the TFMN1 and TFMN4 experiments. Unavailable measurements do not indicate biological absence.'}
+        actionLabel={onCnExperiment ? 'Go to Sample Selection' : `Load ${target} copy numbers`}
+        onClearFilters={onCnExperiment ? onPickSamples : () => onLoadExperiment(target)}
+      />
     );
   }
 
@@ -4825,10 +4798,11 @@ function CopyNumberPanel({
         </div>
       )}
 
+      {activeRow && allValues.length > 0 && [...selected].some(id => !Number.isFinite(activeRow.values[id])) && <Notice state="partial" title="Partial copy-number data" text={`${[...selected].filter(id => !Number.isFinite(activeRow.values[id])).length} selected samples have no numeric measurement for this region. Available measurements remain plotted; missing values are not biological absence.`} />}
       {/* Trend chart */}
       <div className="flex-1 min-h-0 overflow-hidden p-4">
         {series.length === 0 ? (
-          <div className="flex items-center justify-center h-full text-[var(--text-faint)] text-sm">No measurements for this region.</div>
+          <Notice state={selected.size === 0 ? 'selection-empty' : 'filtered-empty'} title={selected.size === 0 ? 'Select samples to plot copy numbers' : 'No copy-number measurements for this region and selection'} text="Choose samples with recorded measurements for this region. Unavailable measurements do not indicate biological absence." actionLabel="Choose samples" onClearFilters={onPickSamples} />
         ) : (
           <CopyNumberChart
             series={series}

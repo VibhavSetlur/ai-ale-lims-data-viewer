@@ -12,7 +12,7 @@ import { projectVariantDataset, VARIANT_GROUP_MODES, type VariantGroupMode } fro
 import type { FigureSpec } from '../lib/figureSpec';
 import ExportFigureMenu from './ExportFigureMenu';
 import ViewInfo from './ViewInfo';
-import Notice from './ViewerNotice';
+import Notice, { ViewerLoading } from './ViewerNotice';
 
 function cn(...inputs: ClassValue[]) { return twMerge(clsx(inputs)); }
 
@@ -245,9 +245,10 @@ function InfoPopover({ title, children, align = 'left' }: { title: string; child
   );
 }
 
-export default function LibraryVariantComparison({ samples, selected, loading: samplesLoading }: { samples: MutationSample[]; selected: Set<string>; loading?: boolean }) {
+export default function LibraryVariantComparison({ samples, selected, loading: samplesLoading, onPickSamples }: { samples: MutationSample[]; selected: Set<string>; loading?: boolean; onPickSamples?: () => void }) {
   const [dataset, setDataset] = useState<LibraryVariantDataset | null>(null);
   const [loading, setLoading] = useState(true);
+  const [retry, setRetry] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [mode, setMode] = useState<ChartMode>('bars');
   const [metric, setMetric] = useState<MetricMode>('abundance');
@@ -272,6 +273,7 @@ export default function LibraryVariantComparison({ samples, selected, loading: s
 
   useEffect(() => {
     let alive = true;
+    setLoading(true); setError(null); setDataset(null);
     fetchData('/api/library-variants')
       .then(async response => {
         const json: unknown = await response.json();
@@ -284,7 +286,7 @@ export default function LibraryVariantComparison({ samples, selected, loading: s
       })
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
-  }, []);
+  }, [retry]);
 
   const selectedSamples = useMemo(
     () => samples.filter(sample => selected.has(sample.id)).sort(compareSamples(sortOrder)),
@@ -509,37 +511,40 @@ export default function LibraryVariantComparison({ samples, selected, loading: s
   const copyValue = (value: string) => { void navigator.clipboard?.writeText(value); };
 
   if (samplesLoading || loading) {
-    return (
-      <div className="flex-1 min-h-0 p-3">
-        <div className="lims-surface flex h-full min-h-[320px] items-center justify-center rounded-xl text-[13px] text-[var(--text-soft)]">
-          <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Loading library variants...
-        </div>
-      </div>
-    );
+    return <ViewerLoading label="Loading library variants…" />;
   }
 
   if (error) {
-    return <Notice tone="warn" title="Could not load library variants." text={error} />;
+    return <Notice tone="warn" title="Could not load library variants." text={error} onRetry={() => setRetry(value => value + 1)} />;
+  }
+
+  if (!dataset || dataset.variants.length === 0 || dataset.measurements.length === 0) {
+    return <Notice
+      state="source-empty"
+      title="No verAB library variant data in this snapshot"
+      text="The loaded source contains no matching variant metadata or barcode measurements. Unavailable data does not indicate biological absence."
+    />;
   }
 
   if (selectedSamples.length === 0) {
     return (
       <div className="flex-1 min-h-0 p-3">
-        <div className="lims-surface flex h-full min-h-[360px] items-center justify-center rounded-xl p-6 text-center">
-          <div className="max-w-xl">
-            <Sparkles className="mx-auto mb-3 h-8 w-8 text-[var(--accent-600)]" />
-            <h3 className="text-[15px] font-semibold text-[var(--text)]">Select samples to compare library variants</h3>
-            <p className="mt-2 text-[12px] leading-relaxed text-[var(--text-soft)]">
-              Choose samples in the Samples tab, then return here to compare verAB library-variant abundance across the same selected set.
-            </p>
-          </div>
-        </div>
+        <Notice
+          state="selection-empty"
+          title="Select samples to compare library variants"
+          text="Choose samples in the Samples tab, then return here to compare verAB library-variant abundance across the same selected set."
+          actionLabel="Pick samples"
+          onClearFilters={onPickSamples}
+        />
       </div>
     );
   }
 
-  if (!dataset || dataset.variants.length === 0 || measurements.length === 0 || visibleVariants.length === 0) {
-    return <Notice tone="info" title="No verAB library variant data for these samples" text="The selected samples do not have matching verAB_barcodes measurements. Try a different selected sample set or confirm that barcode data is present for this database snapshot." />;
+  if (measurements.length === 0) {
+    return <Notice state="filtered-empty" title="No verAB library variant data for these samples" text="The source has barcode measurements, but none match the selected samples. Choose another sample set; this is not evidence of biological absence." actionLabel="Choose samples" onClearFilters={onPickSamples} />;
+  }
+  if (visibleVariants.length === 0) {
+    return <Notice state="filtered-empty" title="No plottable library variants" text="Matching measurements contain no positive abundance or count for the current grouping. Zero values are not missing measurements." onClearFilters={() => { setTopN(0); setIsolatedVariantIds(new Set()); setGroupMode('combined'); }} />;
   }
 
   return (
@@ -632,11 +637,8 @@ export default function LibraryVariantComparison({ samples, selected, loading: s
         </div>}
 
 
-        {(dataset.warnings?.length ?? 0) > 0 && (
-          <div className="flex gap-2 rounded-lg border border-amber-200 bg-amber-50/80 p-2 text-[11px] leading-relaxed text-amber-800 dark:border-amber-800 dark:bg-amber-900/20 dark:text-amber-200">
-            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-            <div className="min-w-0 break-words">{dataset.warnings!.join(' ')}</div>
-          </div>
+        {((dataset.warnings?.length ?? 0) > 0 || selectedSamples.some(sample => !measurements.some(row => row.sampleId === sample.id))) && (
+          <Notice state="partial" title="Partial library variant data" text={`${selectedSamples.filter(sample => !measurements.some(row => row.sampleId === sample.id)).length} selected samples have no barcode measurements. Missing measurements are not biological absence. ${(dataset.warnings ?? []).join(' ')}`} />
         )}
 
         <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(320px,400px)]">

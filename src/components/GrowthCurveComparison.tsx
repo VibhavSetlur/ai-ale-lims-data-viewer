@@ -6,7 +6,7 @@ import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import ExportFigureMenu from './ExportFigureMenu';
 import ViewInfo from './ViewInfo';
-import Notice from './ViewerNotice';
+import Notice, { ViewerLoading } from './ViewerNotice';
 import { fetchData } from '@/lib/dataSource';
 import type { FigureSpec } from '@/lib/figureSpec';
 
@@ -271,6 +271,7 @@ export default function GrowthCurveComparison(props: GrowthCurveComparisonProps)
   // Transfer-series view state (primary faceted view).
   const [series1, setSeries1] = useState<GrowthSeriesDataset | null>(null);
   const [seriesLoading, setSeriesLoading] = useState(true);
+  const [retry, setRetry] = useState(0);
   const [seriesError, setSeriesError] = useState<string | null>(null);
   const [seriesAgg, setSeriesAgg] = useState<Aggregation>('endpoint');
   const [seriesLog, setSeriesLog] = useState(true);            // default LOG for the faceted view
@@ -303,12 +304,16 @@ export default function GrowthCurveComparison(props: GrowthCurveComparisonProps)
     let cancelled = false;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- Starts request-driven loading after scope changes.
     setSeriesLoading(true);
-    setSeriesError(null);
+    setSeriesError(null); setSeries1(null);
     const url = experiment
       ? `/api/growth-series?experiment=${encodeURIComponent(experiment)}`
       : '/api/growth-series';
     fetchData(url)
-      .then(r => r.json())
+      .then(async r => {
+        const json = await r.json();
+        if (!r.ok || json.error) throw new Error(json.error || `HTTP ${r.status}`);
+        return json;
+      })
       .then((json: GrowthSeriesDataset & { error?: string }) => {
         if (cancelled) return;
         if (json && json.error) { setSeriesError(json.error); setSeries1(null); }
@@ -321,7 +326,7 @@ export default function GrowthCurveComparison(props: GrowthCurveComparisonProps)
       })
       .finally(() => { if (!cancelled) setSeriesLoading(false); });
     return () => { cancelled = true; };
-  }, [experiment]);
+  }, [experiment, retry]);
 
   const [logScale, setLogScale] = useState(false);
   const [viewMode, setViewMode] = useState<ViewMode>('overlay');
@@ -746,9 +751,12 @@ export default function GrowthCurveComparison(props: GrowthCurveComparisonProps)
       <TransferSeriesView
         loading={seriesLoading || !!loading}
         error={seriesError}
+        onRetry={() => setRetry(value => value + 1)}
+        onClearFilters={() => { resetArrangement(); setIsolatedReps(new Set()); setFullFigure(true); }}
         dataset={series1}
         facets={facets}
         plottedCount={plottedLineages.length}
+        unmatchedSelectionCount={[...selectedLineageIds].filter(id => !allLineages.some(lineage => lineage.lineageId === id)).length}
         totalLineageCount={allLineages.length}
         seriesAgg={seriesAgg}
         setSeriesAgg={setSeriesAgg}
@@ -807,33 +815,33 @@ export default function GrowthCurveComparison(props: GrowthCurveComparisonProps)
     );
   }
 
-  if (loading) {
-    return (
-      <div className="flex-1 min-h-0 p-3">
-        <div className="lims-surface flex h-full min-h-[320px] items-center justify-center rounded-xl text-[13px] text-[var(--text-soft)]">
-          <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Loading growth curves...
-        </div>
-      </div>
-    );
-  }
+  if (loading) return <ViewerLoading label="Loading growth curves…" />;
 
   if (selectedSamples.length === 0) {
     return (
       <div className="flex-1 min-h-0 p-3">
-        <div className="lims-surface flex h-full min-h-[360px] items-center justify-center rounded-xl p-6 text-center">
-          <div className="max-w-xl">
-            <LineChart className="mx-auto mb-3 h-8 w-8 text-[var(--data-grow)]" />
-            <h3 className="text-[15px] font-semibold text-[var(--text)]">Select samples to compare growth curves</h3>
-            <p className="mt-2 text-[12px] leading-relaxed text-[var(--text-soft)]">Choose samples in the Samples tab, then return here to overlay OD600 curves or inspect compact facets for the selected set.</p>
-          </div>
-        </div>
+        <Notice
+          state="selection-empty"
+          title="Select samples to compare growth curves"
+          text="Choose samples in the Samples tab, then return here to overlay OD600 curves or inspect compact facets for the selected set."
+          actionLabel="Pick samples"
+          onClearFilters={() => setTab?.('samples')}
+        />
       </div>
     );
   }
 
   if (series.length === 0) {
     return (
-      <Notice title="No OD curves for the selected samples" text="The selected samples do not have at least two numeric Robotic_OD points. Try choosing transfers that show OD sparklines in the Samples tab." />
+      <div className="flex-1 min-h-0 p-3">
+        <Notice
+          state="filtered-empty"
+          title="No OD curves for the selected samples"
+          text="The selected samples do not have at least two numeric Robotic_OD points. Try choosing transfers that show OD sparklines in the Samples tab."
+          actionLabel="Pick samples"
+          onClearFilters={() => setTab?.('samples')}
+        />
+      </div>
     );
   }
 
@@ -876,11 +884,7 @@ export default function GrowthCurveComparison(props: GrowthCurveComparisonProps)
           <SortPriorityRow order={sortOrder} onMove={moveSortLevel} onDisable={disableSortLevel} onEnable={enableSortLevel} onReset={() => setSortOrder(DEFAULT_SORT)} />
         </details>
 
-        {missingCount > 0 && (
-          <div className="rounded-lg border border-amber-200 bg-amber-50/80 p-2 text-[11px] leading-relaxed text-amber-800 dark:border-amber-800 dark:bg-amber-900/20 dark:text-amber-200">
-            {missingCount.toLocaleString()} selected sample{missingCount === 1 ? '' : 's'} have no OD curve and are not plotted.
-          </div>
-        )}
+        {missingCount > 0 && <Notice state="partial" title="Partial growth curve data" text={`${missingCount.toLocaleString()} selected samples lack at least two numeric OD points and are not plotted. Missing readings do not indicate lack of growth.`} />}
 
         <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(260px,340px)]">
           <div className="min-w-0 space-y-3">
@@ -1088,9 +1092,12 @@ function seriesLogTicks(max: number, logLo: number): number[] {
 interface TransferSeriesViewProps {
   loading: boolean;
   error: string | null;
+  onRetry: () => void;
+  onClearFilters: () => void;
   dataset: GrowthSeriesDataset | null;
   facets: [string, GrowthSeriesLineage[]][];
   plottedCount: number;
+  unmatchedSelectionCount: number;
   totalLineageCount: number;
   seriesAgg: Aggregation;
   setSeriesAgg: (a: Aggregation) => void;
@@ -1148,17 +1155,10 @@ interface TransferSeriesViewProps {
 
 function TransferSeriesView(p: TransferSeriesViewProps) {
   const { figureRef, ...view } = p;
-  if (view.loading) {
-    return (
-      <div className="flex-1 min-h-0 p-3">
-        <div className="lims-surface flex h-full min-h-[320px] items-center justify-center rounded-xl text-[13px] text-[var(--text-soft)]">
-          <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Loading growth series...
-        </div>
-      </div>
-    );
-  }
+  if (view.loading) return <ViewerLoading label="Loading growth series…" />;
 
-  const warn = view.dataset?.warnings?.[0] || view.error;
+  if (view.error) return <Notice tone="warn" title="Could not load growth series" text={view.error} onRetry={view.onRetry} />;
+  const warn = view.dataset?.warnings?.join(' ');
   const noData = !view.dataset || view.dataset.lineages.length === 0;
 
   return (
@@ -1198,11 +1198,8 @@ function TransferSeriesView(p: TransferSeriesViewProps) {
           </button>
         </div>
 
-        {warn && (
-          <div className="rounded-lg border border-amber-200 bg-amber-50/80 p-2 text-[11px] leading-relaxed text-amber-800 dark:border-amber-800 dark:bg-amber-900/20 dark:text-amber-200">
-            {warn}
-          </div>
-        )}
+        {!view.fullFigure && view.plottedCount > 0 && view.unmatchedSelectionCount > 0 && <Notice state="partial" title="Partial growth series data" text={`${view.unmatchedSelectionCount} selected lineages have no matching Robotic_OD series. Available lineages remain plotted; unavailable readings do not indicate lack of growth.`} />}
+        {warn && <Notice state="partial" title="Growth series coverage notes" text={`${warn} Unavailable readings do not indicate biological absence.`} />}
 
         <details className="min-w-0 rounded-lg border border-[var(--border)] bg-[var(--surface-2)] p-2" data-figure-omit>
           <summary className="cursor-pointer text-[12px] font-medium">Filters & axes · {view.isolatedReps.size === 0 ? 'all replicates' : `${view.isolatedReps.size} isolated replicates`}</summary>
@@ -1237,29 +1234,29 @@ function TransferSeriesView(p: TransferSeriesViewProps) {
         </div>}
 
         {/* Empty-selection prompt with a one-click full figure */}
-        {!noData && view.plottedCount === 0 && (
-          <div className="lims-surface flex min-h-[280px] flex-1 items-center justify-center rounded-xl p-6 text-center">
-            <div className="max-w-xl">
-              <MousePointerClick className="mx-auto mb-3 h-8 w-8 text-[var(--data-grow)]" />
-              <h3 className="text-[15px] font-semibold text-[var(--text)]">Select samples to reflow the figure</h3>
-              <p className="mt-2 text-[12px] leading-relaxed text-[var(--text-soft)]">
-                {view.selectionEmpty
-                  ? 'Choose samples in the Samples tab and their genotype panels appear here. Or plot the whole experiment now.'
-                  : 'Your selected samples did not map to any Robotic_OD lineage. Plot the whole experiment instead.'}
-              </p>
-              <button type="button" onClick={() => view.setFullFigure(true)} className="lims-btn lims-btn-primary mt-4">
-                <PanelsTopLeft className="h-4 w-4" /> Load full figure (all {view.totalLineageCount} lineages)
-              </button>
-            </div>
-          </div>
+        {!noData && (view.facets.length === 0 || !view.facets.some(([, lineages]) => lineages.some(lineage => view.repVisible(lineage.replicate)))) && (view.hiddenGenotypes.size > 0 || view.isolatedReps.size > 0 || view.focusGenotype !== null) && <Notice state="filtered-empty" title="No growth series match the current filters" text="The source contains lineages, but the current arrangement or selection excludes them." onClearFilters={view.onClearFilters} />}
+        {!noData && view.plottedCount === 0 && view.hiddenGenotypes.size === 0 && view.isolatedReps.size === 0 && view.focusGenotype === null && (
+          <Notice
+            state="selection-empty"
+            title="Select samples to reflow the figure"
+            text={view.selectionEmpty
+              ? 'Choose samples in the Samples tab and their genotype panels appear here. Or plot the whole experiment now.'
+              : 'Your selected samples did not map to any Robotic_OD lineage. Plot the whole experiment instead.'}
+            actionLabel="Load full figure"
+            onClearFilters={() => view.setFullFigure(true)}
+          />
         )}
 
         {noData && (
-          <Notice title="No growth series available" text="No Robotic_OD data was returned for this experiment. Endpoint OD is read directly from Robotic_OD, so an empty result usually means the experiment has no OD readings." />
+          <Notice
+            state="source-empty"
+            title="No growth series available"
+            text="No Robotic_OD readings were returned for this experiment in the loaded snapshot. Missing readings do not indicate biological absence or lack of growth."
+          />
         )}
 
         {/* Faceted grid */}
-        {view.plottedCount > 0 && (
+        {view.plottedCount > 0 && view.facets.length > 0 && (
           <div ref={figureRef} className="relative min-w-0 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 shadow-sm" onMouseLeave={() => view.setTip(null)}>
             {view.tip && <FloatingTooltip tip={view.tip} />}
             <div className="mb-2 flex flex-wrap items-center gap-2 text-[12px] text-[var(--text-soft)]">
