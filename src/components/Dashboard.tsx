@@ -152,6 +152,9 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
 
   // Restore persisted UI state. Canonical destination determines the embedded
   // MutationExplorer tab; only legacy mutation routing consults the stored tab.
+  // Gate r1: explicit sidebar destination beats stale lims:mutation:tab.
+  // When migrating from legacy 'mutations', always go to 'viewer:samples' with tab 'samples'.
+  // MutationExplorer's initialTab prop overrides the localStorage read on mount.
   useEffect(() => {
     try {
       const c = localStorage.getItem(SIDEBAR_COLLAPSED_KEY);
@@ -160,15 +163,19 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
       const stored = localStorage.getItem(ACTIVE_VIEW_KEY);
       const migrated = migrateActiveView(stored);
       const oldTab = localStorage.getItem('lims:mutation:tab');
-      const restored = stored === 'mutations'
-        ? navigationSections.flatMap(section => section.items).find(item => item.tab === oldTab)?.view ?? migrated
-        : migrated;
-      if (oldTab === 'plateDesign' && stored !== 'tables' && stored !== 'plateDesign') {
+      // If the stored view was the legacy 'mutations', we ALWAYS land on viewer:samples with tab=samples.
+      // The explicit sidebar destination wins over any persisted inner tab.
+      // MutationExplorer will receive initialTab='samples' and override localStorage on mount.
+      let restored: ActiveView = migrated;
+      if (stored === 'mutations') {
+        restored = 'viewer:samples';
+        setMutationTab('samples');
+        try { localStorage.setItem('lims:mutation:tab', 'samples'); } catch {}
+      } else if (oldTab === 'plateDesign' && stored !== 'tables' && stored !== 'plateDesign') {
         localStorage.setItem('lims:mutation:tab', 'samples');
-        setActiveView('plateDesign');
-      } else {
-        setActiveView(restored);
+        restored = 'plateDesign';
       }
+      setActiveView(restored);
     } catch {}
   }, []);
 
