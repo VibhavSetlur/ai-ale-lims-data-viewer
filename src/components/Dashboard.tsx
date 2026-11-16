@@ -641,7 +641,7 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
 
               {/* Help & Learning — always at the bottom of the expanded sidebar */}
               <div className="mt-auto p-2 border-t border-[var(--border)]">
-                <div className="lims-label mb-1.5 px-1">Help &amp; Learning</div>
+                <h2 className="lims-label mb-1.5 px-1">Help &amp; Learning</h2>
                 {!IS_STATIC && <button onClick={() => setShowGuide(true)} data-tour="help-guide" className="lims-nav mb-0.5" title="Guided how-do-I answers that walk you to the right view">
                   <Compass className="w-4 h-4 shrink-0 text-[var(--accent-600)]" />
                   <span className="flex-1 text-left">Guide</span>

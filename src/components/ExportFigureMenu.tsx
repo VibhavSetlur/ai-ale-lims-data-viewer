@@ -67,8 +67,8 @@ export default function ExportFigureMenu({
         onClick={openPreview}
         disabled={disabled || busy}
         className={compact
-          ? 'flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded border border-[var(--border)] text-[var(--text-soft)] hover:bg-[var(--surface-3)] disabled:opacity-40'
-          : 'flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded border border-slate-300 dark:border-gray-600 text-slate-600 dark:text-gray-300 hover:bg-slate-50 dark:hover:bg-gray-700 disabled:opacity-40'}
+          ? 'flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded border border-[var(--border)] text-[var(--text-soft)] hover:bg-[var(--surface-3)] disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-[var(--accent-500)] focus-visible:outline-offset-2'
+          : 'flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded border border-[var(--border)] text-[var(--text-soft)] hover:bg-[var(--surface-3)] disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-[var(--accent-500)] focus-visible:outline-offset-2'}
         title="Preview and export this visualization as PNG or SVG"
       >
         {busy ? <Loader2 className="w-3 h-3 animate-spin" /> : done ? <Check className="w-3 h-3 text-[var(--data-grow)]" /> : <Download className="w-3 h-3" />}
