@@ -35,6 +35,13 @@ const TARGET = process.env.TARGET || 'unspecified';
 const ROOT_PATH = process.env.ROOT_PATH || '';
 const UPSTREAM_SOURCE = process.env.UPSTREAM_SOURCE || SOURCE_DB;
 const UPSTREAM_SHA256 = process.env.UPSTREAM_SHA256 || '';
+// The full snapshot has expensive endpoint-backed artifacts. Keep requests
+// bounded and concurrent so a single slow route cannot make a release appear
+// hung, while avoiding an unbounded thundering herd against SQLite.
+const REQUEST_TIMEOUT_MS = Number(process.env.PREBAKE_REQUEST_TIMEOUT_MS || 180000);
+const CONCURRENCY = Math.max(1, Math.min(6, Number(process.env.PREBAKE_CONCURRENCY || 1)));
+if (!Number.isFinite(REQUEST_TIMEOUT_MS) || REQUEST_TIMEOUT_MS <= 0) throw new Error('PREBAKE_REQUEST_TIMEOUT_MS must be a positive number');
+if (!Number.isFinite(CONCURRENCY)) throw new Error('PREBAKE_CONCURRENCY must be a number');
 
 // Experiment-specific artifacts are discovered from the selected snapshot at bake time.
 // Optional bounded verification mode: comma-separated artifact keys. The default
@@ -65,9 +72,32 @@ const selectedTargets = requestedTargets.length > 0
   : curatedTargets;
 
 async function fetchJson(url) {
-  const res = await fetch(BASE + url, { headers: { accept: 'application/json' } });
-  if (!res.ok) throw new Error(`${url} -> HTTP ${res.status}`);
-  return res.json();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  try {
+    const res = await fetch(BASE + url, { headers: { accept: 'application/json' }, signal: controller.signal });
+    if (!res.ok) throw new Error(`${url} -> HTTP ${res.status}`);
+    return res.json();
+  } catch (error) {
+    if (error?.name === 'AbortError') throw new Error(`${url} -> timed out after ${REQUEST_TIMEOUT_MS}ms`);
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function mapWithConcurrency(items, worker, limit) {
+  const results = new Array(items.length);
+  let next = 0;
+  async function run() {
+    while (true) {
+      const index = next++;
+      if (index >= items.length) return;
+      results[index] = await worker(items[index], index);
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, run));
+  return results;
 }
 
 async function main() {
@@ -114,13 +144,12 @@ async function main() {
   if (allTarget) {
     const allMutations = await fetchJson(allTarget.url);
     allowedExperiments = new Set(Array.isArray(allMutations?.experiments) ? allMutations.experiments.filter(Boolean) : []);
-    for (const experiment of [...allowedExperiments].sort()) {
-      const key = `mutations__experiment_${encodeURIComponent(experiment)}`;
-      selectedTargets.push({ key, url: `/api/mutations?experiment=${encodeURIComponent(experiment)}` });
-      selectedTargets.push({ key: `growth-series__experiment_${encodeURIComponent(experiment)}`, url: `/api/growth-series?experiment=${encodeURIComponent(experiment)}` });
-    }
+    // Experiment-specific static artifacts used to be fetched here one by one.
+    // That duplicated expensive SQLite queries; static clients filter the complete
+    // global payload locally, while server mode keeps the live query path.
   }
   const seenKeys = new Set();
+  const bakeTargets = [];
   for (const t of selectedTargets) {
     if (seenKeys.has(t.key)) continue;
     seenKeys.add(t.key);
@@ -129,19 +158,29 @@ async function main() {
       console.log(`skipping ${t.key}: experiment absent from selected snapshot`);
       continue;
     }
+    bakeTargets.push(t);
+  }
+  console.log(`baking ${bakeTargets.length} artifacts with concurrency=${CONCURRENCY}, timeout=${REQUEST_TIMEOUT_MS}ms`);
+  const baked = await mapWithConcurrency(bakeTargets, async (t) => {
+    const started = Date.now();
     process.stdout.write(`baking ${t.key} ... `);
     let data;
     try { data = await fetchJson(t.url); }
     catch (err) { throw new Error(`Could not bake ${t.key}: ${err instanceof Error ? err.message : String(err)}`); }
-    if (t.key === 'mirror-info') mirrorInfo = data;
     const json = JSON.stringify(data);
     const gz = gzipSync(Buffer.from(json), { level: 9 });
     const hash = createHash('sha1').update(json).digest('hex').slice(0, 10);
+    console.log(`done ${t.key} in ${((Date.now() - started) / 1000).toFixed(1)}s`);
+    return { t, json, gz, hash, elapsedMs: Date.now() - started };
+  }, CONCURRENCY);
+  // Commit files and manifest entries in target order for reproducible output.
+  for (const { t, json, gz, hash, elapsedMs } of baked) {
+    if (t.key === 'mirror-info') mirrorInfo = JSON.parse(json);
     await writeFile(path.join(OUT, `${t.key}.json`), json);
     await writeFile(path.join(OUT, `${t.key}.json.gz`), gz);
     manifest.files[t.key] = { file: `${t.key}.json`, gz: `${t.key}.json.gz`, bytes: json.length, gzBytes: gz.length, hash };
     totalRaw += json.length; totalGz += gz.length;
-    console.log(`${(json.length / 1024).toFixed(0)} KB raw / ${(gz.length / 1024).toFixed(0)} KB gz`);
+    console.log(`${(json.length / 1024).toFixed(0)} KB raw / ${(gz.length / 1024).toFixed(0)} KB gz (${(elapsedMs / 1000).toFixed(1)}s)`);
   }
 
   if (!mirrorInfo || typeof mirrorInfo !== 'object' || !mirrorInfo.snapshot_at || !mirrorInfo.table_counts || typeof mirrorInfo.table_counts !== 'object') {

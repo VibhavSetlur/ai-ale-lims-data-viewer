@@ -48,15 +48,11 @@ function apiUrlToKey(apiUrl: string): string | null {
   const params = new URLSearchParams(query);
 
   if (pathPart === 'mutations') {
-    const exp = params.get('experiment');
     // Custom registry queries can't be pre-baked (would need every combo); static
-    // mode uses the auto-registry default, which is the correct per-experiment run.
-    return exp ? `mutations__experiment_${encodeURIComponent(exp)}` : 'mutations__all';
+    // mode uses the complete payload and filters the selected experiment locally.
+    return 'mutations__all';
   }
-  if (pathPart === 'growth-series') {
-    const exp = params.get('experiment');
-    return exp ? `growth-series__experiment_${encodeURIComponent(exp)}` : 'growth-series__all';
-  }
+  if (pathPart === 'growth-series') return 'growth-series__all';
   if (pathPart === 'mutations-stats') return 'mutations-stats';
   if (pathPart === 'barcode-counts') return 'barcode-counts';
   if (pathPart === 'library-variants') return 'library-variants';
@@ -95,5 +91,25 @@ export async function fetchData(apiUrl: string, init?: RequestInit): Promise<Res
   // Prefer plain .json (universally served). The .gz exists for hosts that map
   // Content-Encoding; we fetch the plain file to avoid double-decompression bugs.
   const version = entry.hash ? `?v=${entry.hash}` : '';
-  return fetch(`${DATA_DIR}/${entry.file}${version}`);
+  const response = await fetch(`${DATA_DIR}/${entry.file}${version}`);
+  if (!response.ok || !key.match(/^(mutations__all|growth-series__all)$/)) return response;
+  // The complete global payload is baked once. Filter it client-side for static
+  // experiment selections instead of requiring one expensive artifact per assay.
+  const query = new URLSearchParams(apiUrl.split('?')[1] || '');
+  const experiment = query.get('experiment');
+  if (!experiment) return response;
+  const payload = await response.json();
+  if (key === 'mutations__all') {
+    payload.samples = (payload.samples || []).filter((row: { experiment?: string }) => row.experiment === experiment);
+    const sampleIds = new Set(payload.samples.map((row: { id: string }) => row.id));
+    payload.mutations = (payload.mutations || []).map((row: { values?: Record<string, number>; providedIn?: string[] }) => ({
+      ...row,
+      values: Object.fromEntries(Object.entries(row.values || {}).filter(([id]) => sampleIds.has(id))),
+      providedIn: row.providedIn?.filter(id => sampleIds.has(id)),
+    })).filter((row: { values?: Record<string, number> }) => Object.keys(row.values || {}).length > 0);
+    payload.experiments = [experiment];
+  } else {
+    payload.lineages = (payload.lineages || []).filter((row: { experiment?: string }) => row.experiment === experiment);
+  }
+  return new Response(JSON.stringify(payload), { status: 200, headers: { 'content-type': 'application/json' } });
 }
