@@ -10,6 +10,7 @@ import {
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import { IS_STATIC } from '../lib/dataSource';
+import ViewerNotice from './ViewerNotice';
 
 function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -289,6 +290,18 @@ export default function DataTable({ tableName }: DataTableProps) {
     return () => document.removeEventListener('mousedown', handler);
   }, [showFilterPopup, showColSettings, openSuggestFor]);
 
+  useEffect(() => {
+    if (!showFilterPopup && !showColSettings) return;
+    const close = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      const trigger = (showFilterPopup ? filterPopupRef : colSettingsRef).current?.querySelector('button');
+      setShowFilterPopup(false); setShowColSettings(false); setOpenSuggestFor(null);
+      trigger?.focus();
+    };
+    document.addEventListener('keydown', close);
+    return () => document.removeEventListener('keydown', close);
+  }, [showFilterPopup, showColSettings]);
+
   // Detect empty columns within current page
   const emptyCols = useMemo(() => {
     const colSet = new Set<string>();
@@ -491,24 +504,19 @@ export default function DataTable({ tableName }: DataTableProps) {
   }, [detailRow, detailIndex, data]);
 
   if (error) {
-    return (
-      <div className="p-6 text-center text-red-600 bg-red-50 dark:bg-red-900/20 rounded-lg border border-red-200 dark:border-red-800 flex items-center justify-center gap-3">
-        <AlertCircle className="w-5 h-5 shrink-0" />
-        <span className="text-sm">{error}</span>
-        <button onClick={() => setFetchKey(k => k + 1)} className="ml-3 px-3 py-1 bg-red-100 hover:bg-red-200 text-red-700 rounded text-xs font-medium transition-colors">Retry</button>
-      </div>
-    );
+    return <ViewerNotice tone="warn" title={`Could not load ${tableName}`} text={error} onRetry={() => setFetchKey(k => k + 1)} />;
   }
 
   return (
-    <div className="flex flex-col h-full bg-[var(--surface)] rounded-lg shadow-sm border border-[var(--border)] overflow-hidden transition-colors">
+    <div className="flex flex-col h-full min-w-0 bg-[var(--surface)] rounded-lg shadow-sm border border-[var(--border)] overflow-hidden transition-colors">
       {/* Top Controls Bar */}
       <div className="flex items-center justify-between px-3 py-2.5 border-b border-[var(--border)] bg-[var(--surface-2)] gap-3 transition-colors flex-wrap">
-        <div className="flex items-center gap-3 flex-1 min-w-0">
+        <div className="flex flex-wrap items-center gap-3 flex-1 min-w-0">
           <div className="relative w-72 max-w-full">
             <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-faint)]" />
             <input
               type="text"
+              aria-label="Search all text columns"
               placeholder="Search all text columns..."
               className="lims-input pl-10 pr-8"
               value={localGlobalSearch}
@@ -555,6 +563,8 @@ export default function DataTable({ tableName }: DataTableProps) {
           {/* Filters button */}
           <div className="relative" ref={filterPopupRef}>
             <button
+              aria-expanded={showFilterPopup}
+              aria-controls="table-filters"
               onClick={() => setShowFilterPopup(!showFilterPopup)}
               className="lims-toolbtn"
               data-on={showFilterPopup || filterCount > 0}
@@ -567,7 +577,7 @@ export default function DataTable({ tableName }: DataTableProps) {
             </button>
 
             {showFilterPopup && (
-              <div className="lims-popover absolute right-0 top-full mt-1 w-[560px] z-50 p-3 transition-colors">
+              <div id="table-filters" role="region" aria-label="Column Filters" className="lims-popover fixed left-3 top-24 w-[560px] max-w-[calc(100vw-24px)] max-h-[calc(100vh-108px)] overflow-y-auto z-50 p-3 transition-colors">
                 <div className="flex items-center justify-between mb-3">
                   <h3 className="text-sm font-semibold text-[var(--text)] flex items-center gap-1.5">
                     <Filter className="w-4 h-4 text-[var(--accent-600)]" />
@@ -614,8 +624,9 @@ export default function DataTable({ tableName }: DataTableProps) {
                         )}
                         {idx === 0 && <span className="text-[10px] font-bold uppercase tracking-wider pt-1.5 w-8 text-center text-[var(--text-faint)]">WHERE</span>}
                         <div className="flex-1 min-w-0 flex flex-col gap-1.5">
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
                             <select
+                              aria-label={`Filter ${idx + 1} column`}
                               value={entry.col}
                               onChange={(e) => updateFilterEntry(entry.id, 'col', e.target.value)}
                               className="lims-select flex-1 min-w-0"
@@ -629,6 +640,7 @@ export default function DataTable({ tableName }: DataTableProps) {
                             </select>
 
                             <select
+                              aria-label={`Filter ${idx + 1} operator`}
                               value={entry.operator}
                               onChange={(e) => updateFilterEntry(entry.id, 'operator', e.target.value)}
                               className="lims-select w-40"
@@ -770,6 +782,8 @@ export default function DataTable({ tableName }: DataTableProps) {
           {/* Columns button */}
           <div className="relative" ref={colSettingsRef}>
             <button
+              aria-expanded={showColSettings}
+              aria-controls="table-columns"
               onClick={() => setShowColSettings(!showColSettings)}
               className="lims-toolbtn"
               data-on={showColSettings}
@@ -779,7 +793,7 @@ export default function DataTable({ tableName }: DataTableProps) {
             </button>
 
             {showColSettings && (
-              <div className="lims-popover absolute right-0 top-full mt-1 w-72 z-50 transition-colors flex flex-col max-h-[420px]">
+              <div id="table-columns" role="region" aria-label="Column visibility" className="lims-popover fixed inset-x-3 top-24 sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-1 w-auto sm:w-72 max-w-[calc(100vw-24px)] z-50 transition-colors flex flex-col max-h-[420px]">
                 <div className="p-2 border-b border-[var(--border)]">
                   <div className="relative mb-2">
                     <Search className="w-3.5 h-3.5 absolute left-2 top-1/2 -translate-y-1/2 text-[var(--text-faint)]" />
@@ -852,6 +866,7 @@ export default function DataTable({ tableName }: DataTableProps) {
             value={pageSize}
             onChange={(e) => { setPageSize(Number(e.target.value)); setPage(1); }}
             className="lims-select"
+            aria-label="Page size"
             title="Page size"
           >
             {[25, 50, 100, 200, 500].map(size => (
@@ -925,7 +940,7 @@ export default function DataTable({ tableName }: DataTableProps) {
       )}
 
       {/* Table */}
-      <div className="flex-1 overflow-auto relative bg-[var(--surface)] transition-colors">
+      <div role="region" aria-label={`${tableName} table — scroll horizontally for more columns`} tabIndex={0} aria-busy={loading} className="flex-1 min-h-0 min-w-0 overflow-auto relative bg-[var(--surface)] transition-colors">
         <table className="w-full text-left border-collapse min-w-[600px]">
           <thead className="lims-thead sticky top-0 z-10 shadow-sm">
             <tr>
@@ -934,9 +949,9 @@ export default function DataTable({ tableName }: DataTableProps) {
                 const hasFilter = !!appliedFilters[col.name];
                 const isSorted = sortBy === col.name;
                 return (
-                  <th key={col.name} className="p-0 align-top group">
+                  <th key={col.name} scope="col" aria-sort={isSorted ? (sortDirection === 'desc' ? 'descending' : 'ascending') : 'none'} className="p-0 align-top group">
                     <div className="px-3 py-2 flex flex-col">
-                      <div className="lims-th-sort flex items-center justify-between cursor-pointer select-none transition-colors text-[12.5px] font-semibold text-[var(--text)]"
+                      <button type="button" className="lims-th-sort w-full text-left flex items-center justify-between cursor-pointer select-none transition-colors text-[12.5px] font-semibold text-[var(--text)]"
                         onClick={() => handleSort(col.name)}
                         title={`${col.name} (${col.type || 'TEXT'})${col.pk ? ' · PK' : ''}${col.notnull ? ' · NOT NULL' : ''}`}
                       >
@@ -954,7 +969,7 @@ export default function DataTable({ tableName }: DataTableProps) {
                             ? (sortDirection === 'desc' ? <ArrowUpZA className="w-3.5 h-3.5" /> : <ArrowDownAZ className="w-3.5 h-3.5" />)
                             : <ArrowUpDown className="w-3 h-3" />}
                         </span>
-                      </div>
+                      </button>
                       <div className="text-[10px] text-[var(--text-faint)] uppercase font-mono tracking-wider mt-0.5">
                         {col.type || 'TEXT'}
                       </div>
@@ -966,10 +981,12 @@ export default function DataTable({ tableName }: DataTableProps) {
           </thead>
           <tbody className="divide-y divide-[var(--border)] transition-colors">
             {loading && data.length === 0 ? (
-              <tr><td colSpan={visibleCols.length || 1} className="h-48 text-center text-[var(--text-faint)] align-middle text-sm">Loading...</td></tr>
+              Array.from({ length: 8 }, (_, row) => <tr key={row} aria-hidden="true">
+                {(visibleCols.length ? visibleCols : [{ name: 'loading' }]).map(col => <td key={col.name} className="px-3 py-3"><div className="h-3 w-24 max-w-full rounded bg-[var(--surface-3)] motion-safe:animate-pulse" /></td>)}
+              </tr>)
             ) : data.length === 0 ? (
               <tr><td colSpan={visibleCols.length || 1} className="h-48 text-center text-[var(--text-soft)] align-middle">
-                <p className="text-sm">No records found. Try clearing some filters.</p>
+                <p role="status" className="text-sm">{activeFilters.length > 0 || globalSearch ? 'No records match the current filters.' : 'No records are available in this table.'}</p>
                 {(activeFilters.length > 0 || globalSearch) && (
                   <button onClick={clearAllFilters} className="lims-btn lims-btn-secondary mt-3">Clear filters</button>
                 )}
