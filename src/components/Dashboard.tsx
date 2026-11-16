@@ -5,8 +5,9 @@ import dynamic from 'next/dynamic';
 import { fetchData, IS_STATIC, BASE_PATH } from '../lib/dataSource';
 import { DEPLOYMENT_CHANNELS, type BuildInfo, type DeploymentChannel } from '../lib/buildInfo';
 import { releaseNotes } from '../lib/releaseNotes';
+import { migrateActiveView, navigationSections, type ActiveView, type MutationTab } from '../lib/navigation';
 import {
-  Database, Search, Sun, Moon, Table2, Dna,
+  Database, Search, Sun, Moon, Table2,
   Server, HardDrive, RefreshCw, AlertCircle,
   ChevronLeft, ChevronRight, X, Clock, GitBranch,
   BookOpen, Compass, ScrollText, Bug, ExternalLink, Grid3X3,
@@ -49,9 +50,10 @@ const ACTIVE_TABLE_KEY = 'lims:activeTable';
 const SIDEBAR_COLLAPSED_KEY = 'lims:sidebarCollapsed';
 const ACTIVE_VIEW_KEY = 'lims:activeView';
 
-type ActiveView = 'tables' | 'mutations' | 'plateDesign';
-
 const MutationExplorer = dynamic(() => import('./MutationExplorer'), { ssr: false, loading: () => <div className="p-4 text-sm text-[var(--text-soft)]">Loading Mutation Explorer…</div> });
+const ProjectOverview = dynamic(() => import('./projectInfo/ProjectOverview'), { ssr: false });
+const ProjectTeam = dynamic(() => import('./projectInfo/ProjectTeam'), { ssr: false });
+const PublishedDatasets = dynamic(() => import('./projectInfo/PublishedDatasets'), { ssr: false });
 const PlateDesignWorkspace = dynamic(() => import('./PlateDesignWorkspace'), { ssr: false, loading: () => <div className="p-4 text-sm text-[var(--text-soft)]">Loading Plate Design…</div> });
 const GuideAssistant = !IS_STATIC ? dynamic(() => import('./GuideAssistant'), { ssr: false }) : null;
 const DataTable = dynamic(() => import('./DataTable'), { ssr: false, loading: () => <div className="p-4 text-sm text-[var(--text-soft)]">Loading table browser…</div> });
@@ -117,9 +119,10 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
   const [, setSwitching] = useState(false);
   const [switchError, setSwitchError] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState(false);
-  // In the public static build the raw table browser is unavailable, so default
-  // to the Mutation Explorer (the curated public view).
-  const [activeView, setActiveView] = useState<ActiveView>(IS_STATIC ? 'mutations' : 'tables');
+  // Static releases open the curated sample viewer; server mode opens database tables.
+  const [activeView, setActiveView] = useState<ActiveView>(IS_STATIC ? 'viewer:samples' : 'tables');
+  const [mutationTab, setMutationTab] = useState<MutationTab>('samples');
+  const [mutationExplorerEpoch, setMutationExplorerEpoch] = useState(0);
   const [mirrorInfo, setMirrorInfo] = useState<MirrorInfo | null>(null);
   const [showMirror, setShowMirror] = useState(false);
   const mirrorRef = useRef<HTMLDivElement>(null);
@@ -138,31 +141,48 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
   // workspaces and report provenance consistently.
   const [showHelp, setShowHelp] = useState(false);
   const [showGuide, setShowGuide] = useState(false);
-  // Drive cross-component navigation: switch the workspace here, then broadcast
-  // a tab change that MutationExplorer listens for. A small delay lets the view
-  // mount before the tab event arrives.
+  // Guide actions converge on the same canonical destination state as the sidebar.
   const navigate = (a: GuideAction) => {
-    if (a.view) setActiveView(a.view);
+    if (a.view) setActiveView(migrateActiveView(a.view));
     if (a.tab) {
-      setTimeout(() => window.dispatchEvent(new CustomEvent('aiale:navigate', { detail: { tab: a.tab } })), 80);
+      const destination = navigationSections.flatMap(section => section.items).find(item => item.tab === a.tab);
+      if (destination) setActiveView(destination.view);
     }
   };
 
-  // Restore persisted UI state
+  // Restore persisted UI state. Canonical destination determines the embedded
+  // MutationExplorer tab; only legacy mutation routing consults the stored tab.
   useEffect(() => {
     try {
       const c = localStorage.getItem(SIDEBAR_COLLAPSED_KEY);
       // eslint-disable-next-line react-hooks/set-state-in-effect -- Restores browser-local sidebar state.
       if (c === '1') setCollapsed(true);
-      const v = localStorage.getItem(ACTIVE_VIEW_KEY);
+      const stored = localStorage.getItem(ACTIVE_VIEW_KEY);
+      const migrated = migrateActiveView(stored);
       const oldTab = localStorage.getItem('lims:mutation:tab');
-      if (oldTab === 'plateDesign') { localStorage.setItem('lims:mutation:tab', 'samples'); setActiveView('plateDesign'); }
-      else if (v === 'mutations' || v === 'tables' || v === 'plateDesign') setActiveView(v);
+      const restored = stored === 'mutations'
+        ? navigationSections.flatMap(section => section.items).find(item => item.tab === oldTab)?.view ?? migrated
+        : migrated;
+      if (oldTab === 'plateDesign' && stored !== 'tables' && stored !== 'plateDesign') {
+        localStorage.setItem('lims:mutation:tab', 'samples');
+        setActiveView('plateDesign');
+      } else {
+        setActiveView(restored);
+      }
     } catch {}
   }, []);
 
   useEffect(() => {
     try { localStorage.setItem(ACTIVE_VIEW_KEY, activeView); } catch {}
+  }, [activeView]);
+
+  useEffect(() => {
+    const item = navigationSections.flatMap(section => section.items).find(entry => entry.view === activeView);
+    if (item?.tab) {
+      setMutationTab(item.tab);
+      try { localStorage.setItem('lims:mutation:tab', item.tab); } catch {}
+      setMutationExplorerEpoch(epoch => epoch + 1);
+    }
   }, [activeView]);
 
   // Persist sidebar state
@@ -364,8 +384,7 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
           <div className="flex items-center gap-2.5">
             <div className="w-7 h-7 rounded-md bg-[var(--accent-600)] flex items-center justify-center text-white font-bold text-[13px] tracking-tight" style={{ boxShadow: 'var(--shadow-sm)' }}>Æ</div>
             <div className="leading-none">
-              <h1 className="text-[13px] font-semibold text-[var(--text)] tracking-tight">AI-ALE LIMS</h1>
-              <p className="text-[10px] text-[var(--text-faint)] font-medium mt-0.5">Adaptive Laboratory Evolution</p>
+              <h1 className="text-[13px] font-semibold text-[var(--text)] tracking-tight">AI-ALE Project Homepage : AI Driven Evolutionary Engineering of Acinetobacter baylyi ADP1</h1>
             </div>
           </div>
               <div className="relative" ref={versionRef}>
@@ -524,20 +543,37 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
         )}>
           {!collapsed ? (
             <>
-              {/* Top-level view switcher */}
+              {/* Three-section navigation shell; disabled information destinations are placeholders only. */}
               <div className="p-2 border-b border-[var(--border)]">
-                <div className="flex items-center gap-1.5 mb-1.5 px-1">
-                  <div className="lims-label flex-1">Workspace</div>
-                  <button onClick={() => setCollapsed(true)} className="lims-btn lims-btn-ghost p-1" title="Collapse sidebar">
+                <div className="flex items-center justify-end mb-1.5 px-1">
+                  <button onClick={() => setCollapsed(true)} className="lims-btn lims-btn-ghost p-1" title="Collapse sidebar" aria-label="Collapse sidebar">
                     <ChevronLeft className="w-3.5 h-3.5" />
                   </button>
                 </div>
-                <button onClick={() => setActiveView('tables')} data-active={activeView === 'tables'} data-tour="nav-tables" className="lims-nav mb-0.5">
-                  <Database className="w-4 h-4 shrink-0" />
-                  <span className="flex-1">Database Tables</span>
-                </button>
-                <button onClick={() => setActiveView('mutations')} data-active={activeView === 'mutations'} data-tour="nav-mutations" className="lims-nav"><Dna className="w-4 h-4 shrink-0" /><span className="flex-1">Mutation Explorer</span></button>
-                <button onClick={() => setActiveView('plateDesign')} data-active={activeView === 'plateDesign'} className="lims-nav"><Grid3X3 className="w-4 h-4 shrink-0" /><span className="flex-1">Plate Design</span></button>
+                {navigationSections.map(section => (
+                  <section key={section.label} aria-label={section.label} className="mb-2 last:mb-0">
+                    <h2 className="lims-label px-1 mb-1">{section.label}</h2>
+                    {section.items.map(item => {
+                      const Icon = item.icon;
+                      const isActive = item.view === activeView;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => item.view && setActiveView(item.view)}
+                          data-active={isActive}
+                          data-tour={item.id === 'tables' || item.id === 'viewer:samples' ? `nav-${item.id === 'viewer:samples' ? 'mutations' : item.id}` : undefined}
+                          aria-current={isActive ? 'page' : undefined}
+                          title={item.label}
+                          className="lims-nav mb-0.5 last:mb-0"
+                        >
+                          <Icon className="w-4 h-4 shrink-0" />
+                          <span className="flex-1 text-left">{item.label}</span>
+                        </button>
+                      );
+                    })}
+                  </section>
+                ))}
               </div>
 
               {activeView === 'tables' ? (
@@ -619,20 +655,26 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
             </>
           ) : (
             <div className="flex flex-col items-center pt-2 gap-1">
-              <button onClick={() => setCollapsed(false)} className="lims-btn lims-btn-ghost p-1.5" title="Expand sidebar">
+              <button onClick={() => setCollapsed(false)} className="lims-btn lims-btn-ghost p-1.5" title="Expand sidebar" aria-label="Expand sidebar">
                 <ChevronRight className="w-4 h-4" />
               </button>
-              <button onClick={() => setActiveView('tables')}
-                className={cn("p-1.5 rounded-md", activeView === 'tables' ? "text-[var(--accent-700)] bg-[var(--accent-50)]" : "text-[var(--text-faint)] hover:bg-[var(--surface-3)]")}
-                title="Database Tables">
-                <Database className="w-4 h-4" />
-              </button>
-              <button onClick={() => setActiveView('mutations')}
-                className={cn("p-1.5 rounded-md", activeView === 'mutations' ? "text-[var(--accent-700)] bg-[var(--accent-50)]" : "text-[var(--text-faint)] hover:bg-[var(--surface-3)]")}
-                title="Mutation Explorer">
-                <Dna className="w-4 h-4" />
-              </button>
-              <button onClick={() => setActiveView('plateDesign')} className={cn("p-1.5 rounded-md", activeView === 'plateDesign' ? "text-[var(--accent-700)] bg-[var(--accent-50)]" : "text-[var(--text-faint)] hover:bg-[var(--surface-3)]")} title="Plate Design"><Grid3X3 className="w-4 h-4" /></button>
+              {navigationSections.flatMap(section => section.items).filter(item => item.view).map(item => {
+                const Icon = item.icon;
+                const isActive = item.view === activeView;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => item.view && setActiveView(item.view)}
+                    aria-label={item.label}
+                    aria-current={isActive ? 'page' : undefined}
+                    className={cn("p-1.5 rounded-md", isActive ? "text-[var(--accent-700)] bg-[var(--accent-50)]" : "text-[var(--text-faint)] hover:bg-[var(--surface-3)]")}
+                    title={item.label}
+                  >
+                    <Icon className="w-4 h-4" />
+                  </button>
+                );
+              })}
               <div className="mt-auto flex flex-col items-center gap-1 pb-2">
                 {!IS_STATIC && <button onClick={() => setShowGuide(true)} className="p-1.5 rounded-md text-[var(--text-faint)] hover:bg-[var(--surface-3)]" title="Guide"><Compass className="w-4 h-4" /></button>}
                 <button onClick={() => setShowChangesPanel(true)} className="p-1.5 rounded-md text-[var(--text-faint)] hover:bg-[var(--surface-3)]" title="Changelog"><ScrollText className="w-4 h-4" /></button>
@@ -645,18 +687,24 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
 
         <div className="flex-1 min-w-0 p-3 flex flex-col overflow-hidden bg-[var(--surface-2)] relative">
           <div className="flex-1 min-h-0">
-            {activeView === 'mutations' ? <MutationExplorer /> : activeView === 'plateDesign' && PlateDesignWorkspace ? <PlateDesignWorkspace /> : activeTable ? (
-              <DataTable key={activeTable} tableName={activeTable} />
-            ) : (
-              <div className="flex flex-col items-center justify-center h-full bg-[var(--surface)] rounded-lg border border-[var(--border)] text-[var(--text-soft)] text-sm gap-2" style={{ boxShadow: 'var(--shadow-sm)' }}>
-                <Database className="w-10 h-10 text-[var(--ink-300)]" />
-                <p>
-                  {tables.length === 0
-                    ? 'No tables found. Check the database connection.'
-                    : 'Select a table from the sidebar to view data.'}
-                </p>
-              </div>
-            )}
+            {activeView.startsWith('viewer:') ? (
+              <MutationExplorer key={mutationExplorerEpoch} initialTab={mutationTab} showInternalTabs={false} />
+            ) : activeView === 'plateDesign' && PlateDesignWorkspace ? <PlateDesignWorkspace />
+              : activeView === 'projectOverview' ? <ProjectOverview />
+              : activeView === 'projectTeam' ? <ProjectTeam />
+              : activeView === 'publishedDatasets' ? <PublishedDatasets />
+              : activeTable ? (
+                <DataTable key={activeTable} tableName={activeTable} />
+              ) : (
+                <div className="flex flex-col items-center justify-center h-full bg-[var(--surface)] rounded-lg border border-[var(--border)] text-[var(--text-soft)] text-sm gap-2" style={{ boxShadow: 'var(--shadow-sm)' }}>
+                  <Database className="w-10 h-10 text-[var(--ink-300)]" />
+                  <p>
+                    {tables.length === 0
+                      ? 'No tables found. Check the database connection.'
+                      : 'Select a table from the sidebar to view data.'}
+                  </p>
+                </div>
+              )}
           </div>
         </div>
       </div>
@@ -753,7 +801,7 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
       )}
       {!IS_STATIC && showGuide && GuideAssistant && (
         <GuideAssistant
-          ctx={{ view: activeView === 'mutations' ? 'Mutation Explorer' : activeView === 'plateDesign' ? 'Plate Design' : 'Database Tables' }}
+          ctx={{ view: activeView.startsWith('viewer:') ? navigationSections.flatMap(section => section.items).find(item => item.view === activeView)?.label ?? 'Project Viewer' : activeView === 'plateDesign' ? 'Plate Design' : activeView === 'tables' ? 'Database Tables' : 'Project Information' }}
           onClose={() => setShowGuide(false)}
           onAction={navigate}
         />

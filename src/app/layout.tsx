@@ -14,8 +14,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "AI-ALE LIMS Viewer",
-  description: "Laboratory Information Management System",
+  title: "AI-ALE Project Homepage : AI Driven Evolutionary Engineering of Acinetobacter baylyi ADP1",
+  description: "AI Driven Evolutionary Engineering of Acinetobacter baylyi ADP1 project homepage",
 };
 
 export default function RootLayout({
