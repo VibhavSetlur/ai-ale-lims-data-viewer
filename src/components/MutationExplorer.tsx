@@ -615,7 +615,7 @@ export default function MutationExplorer({ initialTab, showInternalTabs = true }
 
   return (
     <div className="flex flex-col h-full min-h-0 bg-[var(--surface)] rounded-lg border border-[var(--border)] overflow-hidden" style={{ boxShadow: 'var(--shadow-sm)' }}>
-      <div className="flex items-center justify-between border-b border-[var(--border)] px-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] px-3 py-2">
         {showInternalTabs && <div className="flex min-w-0 items-stretch overflow-x-auto">
           <TabButton active={tab === 'samples'} onClick={() => setTab('samples')} icon={<FlaskConical className="w-3.5 h-3.5" />} tour="tab-samples">
             Sample Selection
@@ -654,13 +654,13 @@ export default function MutationExplorer({ initialTab, showInternalTabs = true }
             )}
           </TabButton>
         </div>}
-        {<div className="flex items-center gap-1.5 pr-1" data-tour="experiment-controls">
+        {<div className="flex min-w-0 flex-wrap items-center gap-2 pr-1" data-tour="experiment-controls">
           <label className="flex items-center gap-1.5 text-[11px] text-[var(--text-soft)]">
             <span className="lims-label">Experiment</span>
             <select
               value={experiment}
               onChange={e => onExperimentChange(e.target.value)}
-              className="lims-input !w-auto !py-1 !text-[11.5px]"
+              className="lims-input !w-auto max-w-[180px] !py-1 !text-[12px]"
               title="Scope the loaded dataset to one experiment for faster queries"
             >
               <option value="">all ({data?.experiments?.length ?? '?'})</option>
@@ -675,7 +675,7 @@ export default function MutationExplorer({ initialTab, showInternalTabs = true }
               value={registry}
               onChange={e => setRegistry(e.target.value)}
               disabled={IS_STATIC || !data?.registries || data.registries.length <= 1}
-              className="lims-input !w-auto !py-1 !text-[11.5px] disabled:opacity-60 disabled:cursor-not-allowed font-mono"
+              className="lims-input !w-auto max-w-[180px] !py-1 !text-[12px] disabled:opacity-60 disabled:cursor-not-allowed font-mono"
             >
               <option value="">
                 {data?.selectedRegistry
@@ -706,15 +706,15 @@ export default function MutationExplorer({ initialTab, showInternalTabs = true }
               Clear
             </button>
           )}
-          <button onClick={() => load(experiment, registry)} className="lims-btn lims-btn-ghost p-1.5" title="Reload mutation dataset">
-            <RefreshCw className={cn('w-3.5 h-3.5', loading && 'animate-spin')} />
+          <button onClick={() => load(experiment, registry)} className="lims-btn lims-btn-ghost p-1.5" title="Reload mutation dataset" aria-label="Reload mutation dataset">
+            <RefreshCw className={cn('w-3.5 h-3.5', loading && 'animate-spin')} /> Reload
           </button>
         </div>}
       </div>
 
       {/* Compact context strip: stats + dataset-notes toggle in ONE thin row */}
       {!error && data?.stats && (
-        <div className="flex items-center gap-4 flex-wrap px-3 h-8 border-b border-[var(--border)] bg-[var(--surface-2)] text-[11px]" data-tour="stats-strip">
+        <div className="flex items-center gap-4 flex-wrap px-3 py-2 min-h-8 border-b border-[var(--border)] bg-[var(--surface-2)] text-[11px]" data-tour="stats-strip">
           <StatPill label="samples" value={data.stats.sampleCount} />
           <StatPill label="mutations" value={data.stats.frequencyRowCount} accent="mut" />
           <StatPill label="OD curves" value={data.stats.curveCount} accent={data.stats.curveCount > 0 ? 'grow' : undefined} />
@@ -896,24 +896,11 @@ function ChipRow({
   return (
     <div className="flex items-center gap-1.5 flex-wrap text-[11px]">
       <span className="text-slate-500 dark:text-gray-400 font-medium uppercase tracking-wider text-[10px] w-20 shrink-0">{label}</span>
-      {options.map(o => {
-        const on = active.has(o.value);
-        return (
-          <button
-            key={o.value}
-            onClick={() => onToggle(o.value)}
-            className={cn(
-              'px-1.5 py-0.5 rounded border text-[11px] transition-colors max-w-[200px] truncate',
-              on
-                ? 'border-blue-300 dark:border-blue-700 bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300'
-                : 'border-slate-200 dark:border-gray-600 hover:bg-slate-100 dark:hover:bg-gray-700 text-slate-600 dark:text-gray-300'
-            )}
-            title={`${o.value} (${o.count} samples)`}
-          >
-            {o.value} <span className="text-slate-400 dark:text-gray-500 tabular-nums">{o.count}</span>
-          </button>
-        );
-      })}
+      <select className="lims-select max-w-full" aria-label={`Add ${label} filter`} value="" onChange={event => { if (event.target.value) onToggle(event.target.value); }}>
+        <option value="">Choose {label.toLowerCase()}…</option>
+        {options.map(option => <option key={option.value} value={option.value}>{active.has(option.value) ? 'Selected · ' : ''}{option.value} ({option.count})</option>)}
+      </select>
+      {[...active].map(value => <button key={value} type="button" className="lims-chip lims-chip-accent" onClick={() => onToggle(value)} aria-label={`Remove ${label} filter: ${value}`}>{value} <X className="h-3 w-3" aria-hidden="true" /></button>)}
       {active.size > 0 && (
         <button onClick={onClear} className="text-slate-400 dark:text-gray-500 hover:text-slate-700 dark:hover:text-gray-200 text-[10.5px]">
           clear
@@ -1213,11 +1200,12 @@ function SampleSelectionPanel({
       <div className="px-3 pt-2"><ViewInfo title="Sample Selection" description="Filter and select samples for mutation, growth, library-variant, and copy-number comparisons." detail="Options reflect the loaded read-only snapshot." /></div>
       {/* Search + summary row */}
       <div className="px-3 py-2 border-b border-slate-200 dark:border-gray-700 flex items-center gap-2 bg-white dark:bg-gray-800 flex-wrap">
-        <div className="relative flex-1 max-w-md min-w-[240px]">
+        <div className="relative flex-1 max-w-md min-w-[180px]">
           <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 dark:text-gray-500" />
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
+            aria-label="Search samples"
             placeholder="Search by name, strain, experiment, replicate, donor, condition…"
             className="lims-input pl-8 pr-7 !py-1.5"
           />
@@ -1231,7 +1219,9 @@ function SampleSelectionPanel({
           onClick={() => setShowFilters(v => !v)}
           data-on={showFilters}
           className="lims-toolbtn"
-          title="Show or hide chip filters"
+          title="Show or hide sample filters"
+          aria-expanded={showFilters}
+          aria-controls="sample-filters"
         >
           <Filter className="w-3 h-3" /> Filters
           {activeFacetCount > 0 && (
@@ -1286,9 +1276,15 @@ function SampleSelectionPanel({
         </div>
       </div>
 
+      {activeFacetCount > 0 && <div className="flex flex-wrap items-center gap-2 border-b border-[var(--border)] bg-[var(--surface-2)] px-3 py-2" aria-label="Active sample filters">
+        {(Object.entries(filters.chips) as [ChipKey, string[]][]).flatMap(([key, values]) => values.map(value => <button key={`${key}:${value}`} className="lims-chip lims-chip-accent" onClick={() => toggleChip(key, value)} aria-label={`Remove ${key} filter: ${value}`}>{key.replaceAll('_', ' ')}: {value} <X className="h-3 w-3" aria-hidden="true" /></button>))}
+        {(filters.transferMin !== null || filters.transferMax !== null) && <span className="lims-chip">Transfer: {filters.transferMin ?? 'any'}–{filters.transferMax ?? 'any'}</span>}
+        <button className="lims-btn lims-btn-ghost" onClick={() => { clearAllFilters(); setSearch(''); }}>Clear all filters</button>
+      </div>}
+
       {/* Chip filter rows */}
       {showFilters && (
-        <div className="max-h-48 overflow-y-auto overscroll-contain px-3 py-2 border-b border-slate-200 dark:border-gray-700 bg-slate-50/60 dark:bg-gray-800/60 space-y-1.5" tabIndex={0} aria-label="Sample filters">
+        <div className="max-h-48 overflow-y-auto overscroll-contain px-3 py-2 border-b border-slate-200 dark:border-gray-700 bg-slate-50/60 dark:bg-gray-800/60 space-y-1.5" id="sample-filters" role="region" tabIndex={0} aria-label="Sample filters">
           <ChipRow label="Experiment" options={chipOptions.experiment} active={new Set(filters.chips.experiment)}
                    onToggle={v => toggleChip('experiment', v)} onClear={() => clearChip('experiment')} />
           <ChipRow label="Breseq run" options={chipOptions.breseq_registry_id} active={new Set(filters.chips.breseq_registry_id)}
@@ -1329,9 +1325,9 @@ function SampleSelectionPanel({
       )}
 
       {/* Sample table */}
-      <div className="flex-1 min-h-0 overflow-auto">
+      <div className="flex-1 min-h-0 overflow-auto" role="region" aria-label="Sample table — scroll horizontally for all columns" tabIndex={0}>
         <table className="w-full text-[12px] border-collapse">
-          <thead className="sticky top-0 z-10 bg-[var(--surface-2)] backdrop-blur border-b border-[var(--border)]">
+          <thead className="sticky top-0 z-10 bg-[var(--surface-2)] border-b border-[var(--border)]">
             <tr className="text-left text-[var(--text-soft)]">
               <th className="px-2 py-1.5 w-8">
                 <button onClick={toggleAll} className="flex items-center justify-center w-6 h-6 hover:bg-[var(--surface-3)] rounded" title={allOnPageSelected ? 'Deselect all (filtered)' : 'Select all (filtered)'}>
@@ -2011,7 +2007,7 @@ function ComparativePanel({
           <input
             value={mutFilter}
             onChange={e => setMutFilter(e.target.value)}
-            placeholder="Filter mutations (gene, variant, type…)"
+            aria-label="Search mutations" placeholder="Filter mutations (gene, variant, type…)"
             className="pl-8 pr-2 py-1 text-[12px] border border-slate-300 dark:border-gray-600 rounded bg-white dark:bg-gray-700 dark:text-gray-100 outline-none w-60"
           />
         </div>
@@ -2024,6 +2020,9 @@ function ComparativePanel({
           <option value="frequency">Frequency only</option>
           <option value="copy_number">Copy number only</option>
         </select>
+        <details className="min-w-0 basis-full rounded-md border border-[var(--border)] p-2">
+          <summary className="cursor-pointer text-[12px] font-medium">Filters · presence, frequency and empty rows/columns</summary>
+          <div className="mt-2 flex flex-wrap items-center gap-3">
         <label className="text-[11px] text-slate-600 dark:text-gray-300 flex items-center gap-1.5">
           min. samples present
           <input
@@ -2050,6 +2049,8 @@ function ComparativePanel({
           <input type="checkbox" checked={hideEmptySamples} onChange={e => setHideEmptySamples(e.target.checked)} className="accent-blue-600" />
           hide empty columns
         </label>
+          </div>
+        </details>
 
         <div className="text-[11px] text-slate-500 dark:text-gray-400 ml-auto tabular-nums">
           {hiddenSampleCount > 0
@@ -2093,6 +2094,19 @@ function ComparativePanel({
         />
       </div>
 
+      <details className="min-w-0 border-b border-[var(--border)]" data-figure-omit>
+        <summary className="cursor-pointer px-3 py-2 text-[12px] font-medium">Mutation classes, column grouping & sort · {snpTypes.size === 0 ? 'all classes' : `${snpTypes.size} active classes`}</summary>
+      <div className="flex flex-wrap items-center gap-2 px-3 py-2 text-[12px] text-[var(--text-soft)]" aria-label="Active mutation filters">
+        {mutFilter && <span className="lims-chip">Search: {mutFilter}</span>}
+        {metricFilter !== 'all' && <span className="lims-chip">{metricFilter}</span>}
+        {minPresence > 0 && <span className="lims-chip">Presence ≥ {minPresence}</span>}
+        {minFreq > 0 && <span className="lims-chip">Frequency ≥ {minFreq}</span>}
+        {snpTypes.size > 0 && <span className="lims-chip">Classes: {[...snpTypes].join(', ')}</span>}
+        {hideEmpty && <span className="lims-chip">Empty rows hidden</span>}
+        {hideEmptySamples && <span className="lims-chip">Empty columns hidden</span>}
+        <button className="lims-btn lims-btn-ghost" onClick={() => { setMutFilter(''); setMetricFilter('all'); setMinPresence(0); setMinFreq(0); setSnpTypes(new Set()); setHideEmpty(false); setHideEmptySamples(false); setCompareMutationsOnly(false); }}>Clear all filters</button>
+        <span>Frequency: fixed 0–100%; copy number: row-local numeric scale. Amber outlines: provided in donor DNA, including measured zero.</span>
+      </div>
       {/* SNP type filter pills */}
       {availableSnpTypes.length > 0 && (
         <div className="px-3 py-1.5 border-b border-slate-200 dark:border-gray-700 bg-slate-50/60 dark:bg-gray-800/60 flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-gray-400 flex-wrap">
@@ -2215,13 +2229,15 @@ function ComparativePanel({
         </button>
       </div>
 
+      </details>
+
       {/* Comparison table.
           border-separate (not border-collapse) is REQUIRED for sticky headers:
           with border-collapse, browsers paint collapsed borders in a layer that
           lets scrolling cell colors bleed through the 1px seams behind sticky
           cells regardless of z-index. border-separate + spacing 0 makes every
           sticky cell paint its own full opaque background with no seams. */}
-      <div ref={heatmapFigureRef} className="flex-1 min-h-0 overflow-auto relative">
+      <div ref={heatmapFigureRef} className="flex-1 min-h-0 overflow-auto relative" role="region" aria-label="Mutation heatmap — scroll horizontally for all samples" tabIndex={0}>
         <table className="text-[12px] border-separate" style={{ borderSpacing: 0 }}>
           {/* Sticky top: column groups + sample info rows + growth curves */}
           <thead className="sticky top-0 z-30 bg-white dark:bg-gray-800">

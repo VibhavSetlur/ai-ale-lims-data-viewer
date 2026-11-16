@@ -570,6 +570,25 @@ export default function LibraryVariantComparison({ samples, selected, loading: s
               <button type="button" className="lims-toggle" data-on={effectiveMetric === 'count'} onClick={() => setMetric('count')}>Count</button>
             </div>
           )}
+          <button type="button" onClick={exportCsv} className="lims-btn lims-btn-secondary" disabled={visibleVariants.length === 0} title="Export the current variant by sample matrix as CSV">
+            <Download className="h-3.5 w-3.5" /> CSV
+          </button>
+          <ExportFigureMenu
+            getTarget={() => figureRef.current}
+            title={`AI-ALE library variants ${mode}`}
+            filenameBase={`library-variants-${mode}-${effectiveMetric}`}
+            disabled={visibleVariants.length === 0}
+            compact
+            buildSpec={buildMainFigureSpec}
+            onBeforeExport={() => { exportRestore.current = { hovered: hoveredVariantId, isolated: isolatedVariantIds }; setHoveredVariantId(null); setIsolatedVariantIds(new Set()); }}
+            onAfterExport={() => { const r = exportRestore.current; if (r) { setHoveredVariantId(r.hovered); setIsolatedVariantIds(r.isolated); exportRestore.current = null; } }}
+          />
+          <div className="ml-auto text-[11px] tabular-nums text-[var(--text-faint)]">{effectiveMetric === 'count' ? 'Counts' : 'Per-sample relative abundance'}</div>
+        </div>
+
+        <details className="min-w-0 rounded-lg border border-[var(--border)] bg-[var(--surface-2)] p-2" data-figure-omit>
+          <summary className="cursor-pointer text-[12px] font-medium">Filters & display · {topN === 0 ? 'all variants' : `top ${topN}`} · {groupMode}</summary>
+          <div className="mt-2 flex flex-wrap items-center gap-3">
           <div className="flex items-center gap-1.5" role="group" aria-label="Group variants by">
             <span className="lims-label">Group by</span>
             {VARIANT_GROUP_MODES.map(option => (
@@ -603,23 +622,15 @@ export default function LibraryVariantComparison({ samples, selected, loading: s
           {mode === 'heatmap' && (
             <button type="button" className="lims-toggle" data-on={showHeatmapValues} onClick={() => setShowHeatmapValues(value => !value)}>Show values</button>
           )}
-          <button type="button" onClick={exportCsv} className="lims-btn lims-btn-secondary" disabled={visibleVariants.length === 0} title="Export the current variant by sample matrix as CSV">
-            <Download className="h-3.5 w-3.5" /> CSV
-          </button>
-          <ExportFigureMenu
-            getTarget={() => figureRef.current}
-            title={`AI-ALE library variants ${mode}`}
-            filenameBase={`library-variants-${mode}-${effectiveMetric}`}
-            disabled={visibleVariants.length === 0}
-            compact
-            buildSpec={buildMainFigureSpec}
-            onBeforeExport={() => { exportRestore.current = { hovered: hoveredVariantId, isolated: isolatedVariantIds }; setHoveredVariantId(null); setIsolatedVariantIds(new Set()); }}
-            onAfterExport={() => { const r = exportRestore.current; if (r) { setHoveredVariantId(r.hovered); setIsolatedVariantIds(r.isolated); exportRestore.current = null; } }}
-          />
-          <div className="ml-auto text-[11px] tabular-nums text-[var(--text-faint)]">{effectiveMetric === 'count' ? 'Counts' : 'Per-sample relative abundance'}</div>
-        </div>
-
         <SortPriorityRow order={sortOrder} onMove={moveSortLevel} onDisable={disableSortLevel} onEnable={enableSortLevel} onReset={() => setSortOrder(DEFAULT_SORT)} />
+          </div>
+        </details>
+        {(topN > 0 || isolatedVariantIds.size > 0) && <div className="flex flex-wrap items-center gap-2" aria-label="Active variant filters">
+          {topN > 0 && <span className="lims-chip">Top {topN}</span>}
+          {isolatedVariantIds.size > 0 && <span className="lims-chip">{isolatedVariantIds.size} isolated variants</span>}
+          <button className="lims-btn lims-btn-ghost" onClick={() => { setTopN(0); setIsolatedVariantIds(new Set()); }}>Clear all filters</button>
+        </div>}
+
 
         {(dataset.warnings?.length ?? 0) > 0 && (
           <div className="flex gap-2 rounded-lg border border-amber-200 bg-amber-50/80 p-2 text-[11px] leading-relaxed text-amber-800 dark:border-amber-800 dark:bg-amber-900/20 dark:text-amber-200">
@@ -654,6 +665,7 @@ export default function LibraryVariantComparison({ samples, selected, loading: s
             <MetadataPanel variants={visibleVariants} colors={colors} expanded={expandedMetadata} setExpanded={setExpandedMetadata} hoveredVariantId={hoveredVariantId} onHover={setHoveredVariantId} onCopy={copyValue} sampleCount={selectedSamples.length} />
           </div>
         </div>
+        <footer className="text-[12px] text-[var(--text-soft)]">Source: loaded read-only library-variant snapshot; values reflect the current sample selection and metric.</footer>
       </section>
     </div>
   );

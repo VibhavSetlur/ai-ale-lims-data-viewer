@@ -871,7 +871,10 @@ export default function GrowthCurveComparison(props: GrowthCurveComparisonProps)
           <div className="min-w-[180px] flex-1 text-[11px] text-[var(--text-faint)]">X uses the normalized t value from the mutations data: hours when present, otherwise reading index.</div>
         </div>
 
-        <SortPriorityRow order={sortOrder} onMove={moveSortLevel} onDisable={disableSortLevel} onEnable={enableSortLevel} onReset={() => setSortOrder(DEFAULT_SORT)} />
+        <details className="rounded-lg border border-[var(--border)] p-2" data-figure-omit>
+          <summary className="cursor-pointer text-[12px] font-medium">Sample ordering</summary>
+          <SortPriorityRow order={sortOrder} onMove={moveSortLevel} onDisable={disableSortLevel} onEnable={enableSortLevel} onReset={() => setSortOrder(DEFAULT_SORT)} />
+        </details>
 
         {missingCount > 0 && (
           <div className="rounded-lg border border-amber-200 bg-amber-50/80 p-2 text-[11px] leading-relaxed text-amber-800 dark:border-amber-800 dark:bg-amber-900/20 dark:text-amber-200">
@@ -900,6 +903,7 @@ export default function GrowthCurveComparison(props: GrowthCurveComparisonProps)
           </div>
           <SampleLegend series={series} isolated={isolatedSampleIds} hoveredSampleId={hoveredSampleId} onHover={setHoveredSampleId} onToggle={toggleIsolated} />
         </div>
+        <footer className="text-[12px] text-[var(--text-soft)]">Source: loaded read-only OD measurements; displayed values follow the current selection, aggregation and axis settings.</footer>
       </section>
     </div>
   );
@@ -1182,10 +1186,6 @@ function TransferSeriesView(p: TransferSeriesViewProps) {
             <button type="button" data-on={view.seriesLog} onClick={() => view.setSeriesLog(true)} className="lims-toggle">Log Y</button>
           </div>
           <div className="flex items-center gap-1">
-            <button type="button" data-on={view.sharedAxes} onClick={() => view.setSharedAxes(true)} className="lims-toggle">Shared axes</button>
-            <button type="button" data-on={!view.sharedAxes} onClick={() => view.setSharedAxes(false)} className="lims-toggle">Per-panel</button>
-          </div>
-          <div className="flex items-center gap-1">
             <button type="button" data-on={!view.fullFigure} onClick={() => view.setFullFigure(false)} className="lims-toggle">Selected only</button>
             <button type="button" data-on={view.fullFigure} onClick={() => view.setFullFigure(true)} className="lims-toggle" title="Plot every lineage from the endpoint, ignoring selection">Full figure</button>
           </div>
@@ -1204,6 +1204,13 @@ function TransferSeriesView(p: TransferSeriesViewProps) {
           </div>
         )}
 
+        <details className="min-w-0 rounded-lg border border-[var(--border)] bg-[var(--surface-2)] p-2" data-figure-omit>
+          <summary className="cursor-pointer text-[12px] font-medium">Filters & axes · {view.isolatedReps.size === 0 ? 'all replicates' : `${view.isolatedReps.size} isolated replicates`}</summary>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1">
+            <button type="button" data-on={view.sharedAxes} onClick={() => view.setSharedAxes(true)} className="lims-toggle">Shared axes</button>
+            <button type="button" data-on={!view.sharedAxes} onClick={() => view.setSharedAxes(false)} className="lims-toggle">Per-panel</button>
+          </div>
         {/* Shared replicate legend */}
         {view.presentReps.length > 0 && (
           <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface-2)] p-2 text-[11px]" data-figure-omit>
@@ -1221,6 +1228,13 @@ function TransferSeriesView(p: TransferSeriesViewProps) {
             <span className="ml-1 text-[var(--text-faint)]">hover to highlight, click to isolate</span>
           </div>
         )}
+
+          </div>
+        </details>
+        {view.isolatedReps.size > 0 && <div className="flex flex-wrap items-center gap-2" aria-label="Active growth filters">
+          {[...view.isolatedReps].map(rep => <button key={rep} className="lims-chip lims-chip-accent" onClick={() => view.toggleRep(rep)}>Rep {rep} · remove</button>)}
+          <button className="lims-btn lims-btn-ghost" onClick={() => [...view.isolatedReps].forEach(rep => view.toggleRep(rep))}>Clear all filters</button>
+        </div>}
 
         {/* Empty-selection prompt with a one-click full figure */}
         {!noData && view.plottedCount === 0 && (
@@ -1281,6 +1295,7 @@ function TransferSeriesView(p: TransferSeriesViewProps) {
             </div>
           </div>
         )}
+        <footer className="text-[12px] text-[var(--text-soft)]">Source: loaded read-only OD measurements; displayed values follow the current selection, aggregation and axis settings.</footer>
       </section>
     </div>
   );

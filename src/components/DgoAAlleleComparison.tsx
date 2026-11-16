@@ -517,20 +517,7 @@ export default function DgoAAlleleComparison({ selected }: DgoAAlleleComparisonP
               ))}
             </div>
 
-            <label className="flex items-center gap-1.5">
-              <span className="lims-label">Variants per sample</span>
-              <select
-                className="lims-select text-xs"
-                aria-label="Variants per sample"
-                value={topN}
-                onChange={event => setTopN(Number(event.target.value))}
-              >
-                <option value={0}>All</option>
-                <option value={50}>Top50</option>
-                <option value={20}>Top20</option>
-                <option value={10}>Top10</option>
-              </select>
-            </label>
+
 
             <div className="inline-flex overflow-hidden rounded-md border border-[var(--border)]" role="group" aria-label="dgoA abundance metric">
               {(['relative', 'total'] as Metric[]).map(candidate => (
@@ -549,6 +536,28 @@ export default function DgoAAlleleComparison({ selected }: DgoAAlleleComparisonP
           </div>
         </div>
 
+        <details className="rounded-lg border border-[var(--border)] bg-[var(--surface-2)] p-2" data-figure-omit>
+          <summary className="cursor-pointer text-[12px] font-medium">Filters · {topN === 0 ? 'all variants' : `top ${topN} per sample`}</summary>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <label className="flex items-center gap-1.5">
+              <span className="lims-label">Variants per sample</span>
+              <select
+                className="lims-select text-xs"
+                aria-label="Variants per sample"
+                value={topN}
+                onChange={event => setTopN(Number(event.target.value))}
+              >
+                <option value={0}>All</option>
+                <option value={50}>Top50</option>
+                <option value={20}>Top20</option>
+                <option value={10}>Top10</option>
+              </select>
+            </label>
+            {topN > 0 && <button className="lims-btn lims-btn-ghost" onClick={() => setTopN(0)}>Clear all filters</button>}
+          </div>
+        </details>
+        {topN > 0 && <span className="lims-chip self-start">Top {topN} variants per sample</span>}
+
         {warnings.map(warning => (
           <div key={warning} role="alert" className="rounded-lg border border-amber-300/60 bg-amber-50/70 p-2 text-[11px] text-amber-900">
             {warning}
@@ -556,6 +565,7 @@ export default function DgoAAlleleComparison({ selected }: DgoAAlleleComparisonP
         ))}
 
         {renderBody()}
+        <footer className="text-[12px] text-[var(--text-soft)]">Source: loaded read-only dgoA allele snapshot; composition is per Seqsample / Seqorder. Unavailable measurements do not indicate biological absence.</footer>
       </section>
     </div>
   );
