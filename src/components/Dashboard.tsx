@@ -5,7 +5,7 @@ import dynamic from 'next/dynamic';
 import { fetchData, IS_STATIC, BASE_PATH } from '../lib/dataSource';
 import { DEPLOYMENT_CHANNELS, type BuildInfo, type DeploymentChannel } from '../lib/buildInfo';
 import { releaseNotes } from '../lib/releaseNotes';
-import { migrateActiveView, navigationSections, type ActiveView, type MutationTab } from '../lib/navigation';
+import { PROJECT_TITLE, migrateActiveView, restoreActiveView, navigationSections, type ActiveView, type MutationTab } from '../lib/navigation';
 import {
   Database, Search, Sun, Moon, Table2,
   Server, HardDrive, RefreshCw, AlertCircle,
@@ -150,31 +150,17 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
     }
   };
 
-  // Restore persisted UI state. Canonical destination determines the embedded
-  // MutationExplorer tab; only legacy mutation routing consults the stored tab.
-  // Gate r1: explicit sidebar destination beats stale lims:mutation:tab.
-  // When migrating from legacy 'mutations', always go to 'viewer:samples' with tab 'samples'.
-  // MutationExplorer's initialTab prop overrides the localStorage read on mount.
+  // The persisted top-level destination is authoritative, including legacy views.
+  // Only sessions without a top-level destination may restore the old plate tab.
   useEffect(() => {
     try {
       const c = localStorage.getItem(SIDEBAR_COLLAPSED_KEY);
       // eslint-disable-next-line react-hooks/set-state-in-effect -- Restores browser-local sidebar state.
       if (c === '1') setCollapsed(true);
       const stored = localStorage.getItem(ACTIVE_VIEW_KEY);
-      const migrated = migrateActiveView(stored);
       const oldTab = localStorage.getItem('lims:mutation:tab');
-      // If the stored view was the legacy 'mutations', we ALWAYS land on viewer:samples with tab=samples.
-      // The explicit sidebar destination wins over any persisted inner tab.
-      // MutationExplorer will receive initialTab='samples' and override localStorage on mount.
-      let restored: ActiveView = migrated;
-      if (stored === 'mutations') {
-        restored = 'viewer:samples';
-        setMutationTab('samples');
-        try { localStorage.setItem('lims:mutation:tab', 'samples'); } catch {}
-      } else if (oldTab === 'plateDesign' && stored !== 'tables' && stored !== 'plateDesign') {
-        localStorage.setItem('lims:mutation:tab', 'samples');
-        restored = 'plateDesign';
-      }
+      const restored = restoreActiveView(stored, oldTab);
+      if (oldTab === 'plateDesign') localStorage.setItem('lims:mutation:tab', 'samples');
       setActiveView(restored);
     } catch {}
   }, []);
@@ -388,13 +374,13 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
       {/* Top header */}
       <header className="bg-[var(--surface)] border-b border-[var(--border)] px-4 py-2 flex items-center justify-between shrink-0 z-20" style={{ boxShadow: 'var(--shadow-sm)' }}>
         <div className="flex items-center gap-3 min-w-0">
-          <div className="flex items-center gap-2.5 flex-shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-7 h-7 rounded-md bg-[var(--accent-600)] flex items-center justify-center text-white font-bold text-[13px] tracking-tight" style={{ boxShadow: 'var(--shadow-sm)' }}>Æ</div>
             <div className="leading-none min-w-0">
-              <h1 className="text-[13px] font-semibold text-[var(--text)] tracking-tight truncate max-w-[600px]" title="AI-ALE Project Homepage : AI Driven Evolutionary Engineering of Acinetobacter baylyi ADP1">AI-ALE Project Homepage : AI Driven Evolutionary Engineering of Acinetobacter baylyi ADP1</h1>
+              <h1 className="text-[13px] font-semibold text-[var(--text)] tracking-tight truncate max-w-[600px]" title={PROJECT_TITLE}>{PROJECT_TITLE}</h1>
             </div>
           </div>
-              <div className="relative" ref={versionRef}>
+              <div className="relative shrink-0" ref={versionRef}>
                 <button
                   onClick={() => setShowVersionInfo(s => !s)}
                   className="lims-toolbtn"
@@ -546,7 +532,7 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
       <div className="flex flex-1 min-h-0">
         {/* Sidebar */}
         <aside className={cn(
-          "bg-[var(--surface)] border-r border-[var(--border)] flex flex-col shrink-0 z-10 transition-all duration-200",
+          "bg-[var(--surface)] border-r border-[var(--border)] flex flex-col shrink-0 overflow-y-auto z-10 transition-all duration-200",
           collapsed ? "w-10" : "w-64"
         )}>
           {!collapsed ? (
@@ -662,7 +648,7 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
               </div>
             </>
           ) : (
-            <div className="flex flex-col items-center pt-2 gap-1">
+            <div className="flex flex-col items-center pt-2 gap-1 h-full overflow-y-auto">
               <button onClick={() => setCollapsed(false)} className="lims-btn lims-btn-ghost p-1.5" title="Expand sidebar" aria-label="Expand sidebar">
                 <ChevronRight className="w-4 h-4" />
               </button>
@@ -684,10 +670,10 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
                 );
               })}
               <div className="mt-auto flex flex-col items-center gap-1 pb-2">
-                {!IS_STATIC && <button onClick={() => setShowGuide(true)} className="p-1.5 rounded-md text-[var(--text-faint)] hover:bg-[var(--surface-3)]" title="Guide"><Compass className="w-4 h-4" /></button>}
-                <button onClick={() => setShowChangesPanel(true)} className="p-1.5 rounded-md text-[var(--text-faint)] hover:bg-[var(--surface-3)]" title="Changelog"><ScrollText className="w-4 h-4" /></button>
-                <button onClick={() => setShowHelp(true)} className="p-1.5 rounded-md text-[var(--text-faint)] hover:bg-[var(--surface-3)]" title="Help"><BookOpen className="w-4 h-4" /></button>
-                <a href={ISSUES_NEW_URL} target="_blank" rel="noopener noreferrer" className="p-1.5 rounded-md text-[var(--text-faint)] hover:bg-[var(--surface-3)]" title="Report an issue"><Bug className="w-4 h-4" /></a>
+                {!IS_STATIC && <button onClick={() => setShowGuide(true)} className="p-1.5 rounded-md text-[var(--text-faint)] hover:bg-[var(--surface-3)]" title="Guide" aria-label="Guide"><Compass className="w-4 h-4" /></button>}
+                <button onClick={() => setShowChangesPanel(true)} className="p-1.5 rounded-md text-[var(--text-faint)] hover:bg-[var(--surface-3)]" title="Changelog" aria-label="Changelog"><ScrollText className="w-4 h-4" /></button>
+                <button onClick={() => setShowHelp(true)} className="p-1.5 rounded-md text-[var(--text-faint)] hover:bg-[var(--surface-3)]" title="Help" aria-label="Help"><BookOpen className="w-4 h-4" /></button>
+                <a href={ISSUES_NEW_URL} target="_blank" rel="noopener noreferrer" className="p-1.5 rounded-md text-[var(--text-faint)] hover:bg-[var(--surface-3)]" title="Report an issue" aria-label="Report an issue"><Bug className="w-4 h-4" /></a>
               </div>
             </div>
           )}

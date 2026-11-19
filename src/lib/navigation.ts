@@ -4,6 +4,8 @@ import {
   Sparkles, Table2, TrendingUp,
 } from 'lucide-react';
 
+export const PROJECT_TITLE = 'AI-ALE Project Homepage : AI Driven Evolutionary Engineering of Acinetobacter baylyi ADP1';
+
 export type MutationTab = 'samples' | 'compare' | 'growth' | 'libraryVariants' | 'dgoaAlleles' | 'copynumber';
 export type ActiveView =
   | 'projectOverview' | 'projectTeam' | 'publishedDatasets' | 'tables'
@@ -34,6 +36,12 @@ export function migrateActiveView(value: string | null): ActiveView {
   if (value === 'mutations') return 'viewer:samples';
   if (value === 'tables' || value === 'plateDesign') return value;
   return knownViews.has(value as ActiveView) ? value as ActiveView : 'projectOverview';
+}
+
+/** Restore the old plate tab only when no top-level destination was persisted. */
+export function restoreActiveView(value: string | null, legacyTab: string | null): ActiveView {
+  if (value === null && legacyTab === 'plateDesign') return 'plateDesign';
+  return migrateActiveView(value);
 }
 
 /** Canonical navigation model shared by expanded and collapsed sidebar views. */

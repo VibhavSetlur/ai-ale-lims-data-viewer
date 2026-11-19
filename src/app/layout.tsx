@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import Script from "next/script";
 import "./globals.css";
+import { PROJECT_TITLE } from '@/lib/navigation';
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -14,7 +15,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "AI-ALE Project Homepage : AI Driven Evolutionary Engineering of Acinetobacter baylyi ADP1",
+  title: PROJECT_TITLE,
   description: "AI Driven Evolutionary Engineering of Acinetobacter baylyi ADP1 project homepage",
 };
 
