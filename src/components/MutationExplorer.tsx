@@ -16,7 +16,9 @@ import { fetchData, IS_STATIC } from '../lib/dataSource';
 import ExportFigureMenu from './ExportFigureMenu';
 import Tooltip from './viewers/Tooltip';
 import ProgressBar from './viewers/ProgressBar';
+import ChartTooltip from './viewers/ChartTooltip';
 import { useDebouncedValue } from './viewers/useDebouncedValue';
+import { useSlowLoad } from './viewers/useSlowLoad';
 import type { FigureSpec } from '../lib/figureSpec';
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
@@ -4711,6 +4713,9 @@ function CopyNumberPanel({
 
   const sampleById = useMemo(() => new Map(samples.map(s => [s.id, s])), [samples]);
   const activeRow = useMemo(() => cnRows.find(r => r.id === region) ?? cnRows[0], [cnRows, region]);
+  // Loads longer than 3 s swap the skeleton for a progress bar so a slow
+  // query stays visible and announced instead of flashing.
+  const slowLoad = useSlowLoad(loading);
 
   // Build per-lineage series: [{ lineage, points: [{transfer, value, name}], color }]
   const series = useMemo(() => {
@@ -4766,7 +4771,9 @@ function CopyNumberPanel({
     URL.revokeObjectURL(url);
   };
 
-  if (loading) return <ViewerLoading label="Loading copy-number data…" />;
+  if (loading) return slowLoad
+    ? <div className="p-3"><ProgressBar label="Loading copy-number data — taking longer than usual" /></div>
+    : <ViewerLoading label="Loading copy-number data…" />;
 
   if (cnRegionCount === 0 || cnRows.length === 0) {
     // Copy numbers only exist for certain experiments (the dgoA* amplification
@@ -4919,6 +4926,8 @@ function CopyNumberChart({
   // Legend search: with many lineages the legend is long, so let the user filter
   // it to find a trajectory fast instead of scrolling a wall of chips.
   const [legendQuery, setLegendQuery] = useState('');
+  // Debounce the legend filter (250 ms) so the list re-sorts per pause, not per keystroke.
+  const debouncedLegendQuery = useDebouncedValue(legendQuery, 250);
   // Crosshair tooltip: nearest data point under the cursor.
   const [cursor, setCursor] = useState<{ px: number; py: number; lineage: string; name: string; x: number; value: number } | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
@@ -4994,7 +5003,7 @@ function CopyNumberChart({
   // top of the list; apply the search filter on top of that.
   const legendEntries = series
     .map(s => ({ s, last: s.points[s.points.length - 1] }))
-    .filter(({ s }) => !legendQuery || sampleLabel(s).toLowerCase().includes(legendQuery.toLowerCase()))
+    .filter(({ s }) => !debouncedLegendQuery || sampleLabel(s).toLowerCase().includes(debouncedLegendQuery.toLowerCase()))
     .sort((a, b) => (b.last?.value ?? 0) - (a.last?.value ?? 0));
 
   // Nearest-point lookup for the crosshair tooltip.
@@ -5139,20 +5148,15 @@ function CopyNumberChart({
           {/* floating tooltip */}
           {cursor && (
             <div
-              className="lims-popover absolute pointer-events-none px-2 py-1.5 text-[11px] z-10"
+              className="absolute pointer-events-none z-10"
               style={{
                 left: `${(cursor.px / W) * 100}%`,
                 top: `${(cursor.py / H) * 100}%`,
-                transform: 'translate(10px, -50%)',
               }}
             >
-              <div className="font-mono font-semibold text-[var(--text)]">{cursor.lineage}</div>
-              <div className="text-[var(--text-soft)]">{cursor.name}</div>
-              <div className="tabular-nums">
-                <span className="text-[var(--text-faint)]">{hasTransfers ? 'T' : '#'}{Number.isFinite(cursor.x) ? cursor.x : '?'}</span>
-                <span className="mx-1 text-[var(--text-faint)]">·</span>
-                <span className="font-semibold" style={{ color: 'var(--data-cn)' }}>CN {cursor.value.toFixed(2)}×</span>
-              </div>
+              <ChartTooltip visible x={0} y={0} transform="translate(10px, -50%)">
+                {`${cursor.lineage}\n${cursor.name}\n${hasTransfers ? 'T' : '#'}${Number.isFinite(cursor.x) ? cursor.x : '?'} · CN ${cursor.value.toFixed(2)}×`}
+              </ChartTooltip>
             </div>
           )}
         </div>
@@ -5208,7 +5212,7 @@ function CopyNumberChart({
             );
           })}
           {legendEntries.length === 0 && (
-            <div className="text-[11px] text-[var(--text-faint)] px-1.5 py-2">No lineage matches “{legendQuery}”.</div>
+            <div className="text-[11px] text-[var(--text-faint)] px-1.5 py-2">No lineage matches “{debouncedLegendQuery}”.</div>
           )}
         </div>
       </div>
