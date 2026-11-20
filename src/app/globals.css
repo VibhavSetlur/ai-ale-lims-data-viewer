@@ -5,7 +5,7 @@
 /* ============================================================================
    AI-ALE Project Homepage — Warm Paper Design System
    Calm, information-dense, trustworthy, accessible scientific dashboard.
-   - Warm paper neutrals with amber/terracotta accent
+   - Warm paper neutrals with clay accent (Claude palette)
    - Semantic data hues preserved with legends
    - Geist Sans / Geist Mono retained
    - Contrast >= 4.5:1 normal text both themes (measured)
@@ -13,29 +13,32 @@
    ========================================================================== */
 
 :root {
-  /* ---- Warm Paper Light Theme ---- */
-  --paper-0:    #FBF8F3;   /* page background */
+  /* ---- Warm Paper Light Theme (Claude palette, E22/E23 §1a) ---- */
+  --paper-0:    #FAF9F5;   /* page background */
   --paper-1:    #FFFFFF;   /* surface / cards */
-  --paper-2:    #F6F3EE;   /* surface-2 / subtle backgrounds */
-  --paper-3:    #EDE9E2;   /* surface-3 / elevated */
-  --paper-4:    #E8E2D6;   /* border */
-  --paper-5:    #D8D0BF;   /* border-strong */
+  --paper-2:    #F5F4ED;   /* surface-2 / subtle backgrounds */
+  --paper-3:    #F0EEE6;   /* surface-3 / elevated */
+  --paper-4:    #E8E6DC;   /* border */
+  --paper-5:    #DEDCD1;   /* border-strong */
 
-  --text:       #1E1B16;   /* primary text */
-  --text-soft:  #6B6560;   /* secondary / metadata */
-  --text-faint: #817A73;   /* tertiary / disabled — meets 4.5:1 on paper-0 */
+  --text:       #141413;   /* primary text */
+  --text-soft:  #5E5D59;   /* secondary / metadata */
+  --text-faint: #73726C;   /* tertiary / disabled — 4.58:1 on paper-0 */
 
-  /* Amber / terracotta accent ramp (center #C07A3A) */
-  --accent-50:  #FDF3E7;
-  --accent-100: #F9E3C9;
-  --accent-200: #F0C894;
-  --accent-300: #E4A65C;
-  --accent-400: #D58232;
-  --accent-500: #C07A3A;  /* center — accessible on both themes */
-  --accent-600: #A8622E;
-  --accent-700: #8E4E25;
-  --accent-800: #743C1E;
-  --accent-900: #5E2F18;
+  /* Clay accent ramp (center #D97757) */
+  --accent-50:  #FAEDE5;
+  --accent-100: #F5DCC9;
+  --accent-200: #EDC3A4;
+  --accent-300: #E5A67E;
+  --accent-400: #DE8A61;
+  --accent-500: #D97757;  /* clay — on-accent on it 5.90:1 */
+  --accent-600: #C6613F;  /* clay hover — on-accent 4.55:1 */
+  --accent-700: #A84E2E;
+  --accent-800: #8A3D22;
+  --accent-900: #6B2E18;
+
+  --on-accent:    #141413; /* text on accent-500/600, both themes */
+  --accent-focus: #C46849; /* clay-dark — focus rings, >=3:1 non-text */
 
   /* Semantic data hues — meaning preserved, legends required */
   --data-mut:       #B45309;   /* mutations — amber (darker for contrast) */
@@ -57,8 +60,8 @@
   --radius-lg:  12px;
   --radius-pill: 999px;
 
-  --shadow-sm:  0 1px 2px rgba(30,27,22,0.06), 0 1px 1px rgba(30,27,22,0.04);
-  --shadow-md:  0 4px 12px rgba(30,27,22,0.10), 0 2px 4px rgba(30,27,22,0.06);
+  --shadow-sm:  0 1px 2px rgba(0,0,0,0.06), 0 1px 1px rgba(0,0,0,0.04);
+  --shadow-md:  0 4px 12px rgba(0,0,0,0.10), 0 2px 4px rgba(0,0,0,0.06);
 
   /* Surface / border / text semantic aliases */
   --surface:    var(--paper-1);
@@ -69,29 +72,32 @@
 }
 
 .dark {
-  /* ---- Dark Theme (ink-based, warm) ---- */
-  --paper-0:    #14181E;   /* page background */
-  --paper-1:    #1A1F27;   /* surface / cards */
-  --paper-2:    #222831;   /* surface-2 */
-  --paper-3:    #2A303C;   /* surface-3 */
-  --paper-4:    #3A404C;   /* border */
-  --paper-5:    #4A505C;   /* border-strong */
+  /* ---- Dark Theme (Claude palette, E23 §1b) ---- */
+  --paper-0:    #141413;   /* page background */
+  --paper-1:    #1A1918;   /* surface / cards */
+  --paper-2:    #1F1E1D;   /* surface-2 */
+  --paper-3:    #262624;   /* surface-3 */
+  --paper-4:    #4D4C48;   /* border */
+  --paper-5:    #73726C;   /* border-strong — 3.82:1 non-text */
 
-  --text:       #E8E2D6;   /* primary text */
-  --text-soft:  #A8A094;   /* secondary / metadata */
-  --text-faint: #888074;   /* tertiary / disabled — meets 4.5:1 on paper-0 */
+  --text:       #FAF9F5;   /* primary text */
+  --text-soft:  #B0AEA5;   /* secondary / metadata */
+  --text-faint: #9C9A92;   /* tertiary / disabled */
 
-  /* Amber accent adjusted for dark contrast */
-  --accent-50:  #3D2E1E;
-  --accent-100: #4A3722;
-  --accent-200: #6B5230;
-  --accent-300: #9E7844;
-  --accent-400: #C99B5D;
-  --accent-500: #D4A85C;  /* center — accessible on dark */
-  --accent-600: #DDB56B;
-  --accent-700: #E6C27E;
-  --accent-800: #EDCF94;
-  --accent-900: #F3DCAB;
+  /* Clay accent ramp, dark-adjusted tints */
+  --accent-50:  #2B211A;
+  --accent-100: #3B2C22;
+  --accent-200: #54402E;
+  --accent-300: #75593C;
+  --accent-400: #9C7A50;
+  --accent-500: #D97757;  /* clay — on-accent on it 5.90:1 */
+  --accent-600: #E08A68;  /* hover — on-accent 7.03:1 */
+  --accent-700: #E69D7D;
+  --accent-800: #EFAF93;
+  --accent-900: #F6C7AE;
+
+  --on-accent:    #141413; /* text on accent-500/600, both themes */
+  --accent-focus: #C46849; /* clay-dark — 4.76:1 vs dark bg */
 
   /* Semantic data hues — adjusted for dark backgrounds */
   --data-mut:       #FBBF24;   /* amber-400 */
@@ -176,21 +182,21 @@ body {
 .lims-btn-lg { padding: 0.5rem 0.85rem; font-size: 13px; }
 
 .lims-btn-primary {
-  background: var(--accent-600); color: var(--paper-0); border-color: var(--accent-600);
+  background: var(--accent-500); color: var(--on-accent); border-color: var(--accent-500);
   box-shadow: var(--shadow-sm);
 }
-.lims-btn-primary:hover { background: var(--accent-700); border-color: var(--accent-700); }
-.lims-btn-primary:focus-visible { outline: 2px solid var(--accent-500); outline-offset: 2px; }
+.lims-btn-primary:hover { background: var(--accent-600); border-color: var(--accent-600); }
+.lims-btn-primary:focus-visible { outline: 2px solid var(--accent-focus); outline-offset: 2px; }
 
 .lims-btn-secondary {
   background: var(--surface); color: var(--text); border-color: var(--border-strong);
 }
 .lims-btn-secondary:hover { background: var(--surface-3); }
-.lims-btn-secondary:focus-visible { outline: 2px solid var(--accent-500); outline-offset: 2px; }
+.lims-btn-secondary:focus-visible { outline: 2px solid var(--accent-focus); outline-offset: 2px; }
 
 .lims-btn-ghost { background: transparent; color: var(--text-soft); }
 .lims-btn-ghost:hover { background: var(--surface-3); color: var(--text); }
-.lims-btn-ghost:focus-visible { outline: 2px solid var(--accent-500); outline-offset: 2px; }
+.lims-btn-ghost:focus-visible { outline: 2px solid var(--accent-focus); outline-offset: 2px; }
 
 .lims-btn:disabled { opacity: 0.5; cursor: not-allowed; }
 
@@ -203,7 +209,7 @@ body {
   color: var(--text-soft); cursor: pointer; transition: all 0.12s; white-space: nowrap;
 }
 .lims-toggle:hover { background: var(--surface-3); }
-.lims-toggle:focus-visible { outline: 2px solid var(--accent-500); outline-offset: 2px; }
+.lims-toggle:focus-visible { outline: 2px solid var(--accent-focus); outline-offset: 2px; }
 .lims-toggle[data-on="true"] {
   background: var(--accent-100); border-color: var(--accent-300);
   color: var(--accent-700);
@@ -239,7 +245,7 @@ body {
   border-left: 2px solid transparent;
 }
 .lims-nav:hover { background: var(--surface-3); color: var(--text); }
-.lims-nav:focus-visible { outline: 2px solid var(--accent-500); outline-offset: -2px; }
+.lims-nav:focus-visible { outline: 2px solid var(--accent-focus); outline-offset: -2px; }
 .lims-nav[data-active="true"] {
   background: var(--accent-50); color: var(--accent-700);
   border-left-color: var(--accent-600); font-weight: 600;
@@ -257,7 +263,7 @@ body {
   border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap;
 }
 .lims-tab:hover { color: var(--text); }
-.lims-tab:focus-visible { outline: 2px solid var(--accent-500); outline-offset: 2px; }
+.lims-tab:focus-visible { outline: 2px solid var(--accent-focus); outline-offset: 2px; }
 .lims-tab[data-active="true"] {
   color: var(--accent-700); border-bottom-color: var(--accent-600); font-weight: 600;
 }
@@ -281,7 +287,7 @@ body {
 }
 .lims-toolbtn:hover:not(:disabled) { background: var(--surface-3); color: var(--text); }
 .lims-toolbtn:disabled { opacity: 0.5; cursor: not-allowed; }
-.lims-toolbtn:focus-visible { outline: 2px solid var(--accent-500); outline-offset: 2px; }
+.lims-toolbtn:focus-visible { outline: 2px solid var(--accent-focus); outline-offset: 2px; }
 .lims-toolbtn[data-on="true"] {
   background: var(--accent-50); border-color: var(--accent-300); color: var(--accent-700);
 }
@@ -371,10 +377,9 @@ body {
 
 /* ---- Focus visible global ---- */
 *:focus-visible {
-  outline: 2px solid var(--accent-500);
+  outline: 2px solid var(--accent-focus);
   outline-offset: 2px;
 }
 
 /* ---- Selection ---- */
-::selection { background: var(--accent-100); color: var(--accent-700); }
-.dark ::selection { background: var(--accent-200); color: var(--accent-900); }
+::selection { background: var(--accent-500); color: var(--on-accent); }
