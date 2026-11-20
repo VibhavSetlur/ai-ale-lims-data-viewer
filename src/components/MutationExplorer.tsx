@@ -14,6 +14,9 @@ import LibraryVariantComparison from './LibraryVariantComparison';
 import DgoAAlleleComparison from './DgoAAlleleComparison';
 import { fetchData, IS_STATIC } from '../lib/dataSource';
 import ExportFigureMenu from './ExportFigureMenu';
+import Tooltip from './viewers/Tooltip';
+import ProgressBar from './viewers/ProgressBar';
+import { useDebouncedValue } from './viewers/useDebouncedValue';
 import type { FigureSpec } from '../lib/figureSpec';
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
@@ -927,6 +930,21 @@ function SampleSelectionPanel({
   const [detailDonorDna, setDetailDonorDna] = useState<string | null>(null);
   const [detailStrain, setDetailStrain] = useState<string | null>(null);
 
+  // Debounce the search box (250 ms) so filtering does not re-run per keystroke.
+  const debouncedSearch = useDebouncedValue(search, 250);
+  // Loads longer than 3 s swap the skeleton for a progress bar, so a slow
+  // query stays visible and announced instead of flashing.
+  const [slowLoad, setSlowLoad] = useState(false);
+  useEffect(() => {
+    if (!loading) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- Resets the slow-load flag when a load ends.
+      setSlowLoad(false);
+      return;
+    }
+    const id = setTimeout(() => setSlowLoad(true), 3000);
+    return () => clearTimeout(id);
+  }, [loading]);
+
   // Rehydrate filter + collapse state from localStorage.
   useEffect(() => {
     try {
@@ -1051,7 +1069,7 @@ function SampleSelectionPanel({
   }, [samples, filters.chips]);
 
   const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = debouncedSearch.trim().toLowerCase();
     const sorted = sortSamples(samples);
       const chipSet = {
       experiment: new Set(filters.chips.experiment),
@@ -1081,7 +1099,7 @@ function SampleSelectionPanel({
       }
       return true;
     });
-  }, [samples, search, filters, selected]);
+  }, [samples, debouncedSearch, filters, selected]);
 
   const allOnPageSelected = filtered.length > 0 && filtered.every(s => selected.has(s.id));
 
@@ -1322,7 +1340,7 @@ function SampleSelectionPanel({
       )}
 
       {/* Sample table */}
-      <div className="flex-1 min-h-0 overflow-auto" role="region" aria-label="Sample table — scroll horizontally for all columns" tabIndex={0}>
+      <div className="flex-1 min-h-0 overflow-auto" role="region" aria-label="Sample table — scroll horizontally for all columns" tabIndex={0} aria-busy={loading}>
         <table className="w-full text-[12px] border-collapse">
           <thead className="sticky top-0 z-10 bg-[var(--surface-2)] border-b border-[var(--border)]">
             <tr className="text-left text-[var(--text-soft)]">
@@ -1348,7 +1366,11 @@ function SampleSelectionPanel({
           </thead>
           <tbody>
             {loading && (
-              <tr><td colSpan={hasBarcodes ? 12 : 11}><ViewerLoading label="Loading mutation samples…" /></td></tr>
+              <tr><td colSpan={hasBarcodes ? 12 : 11}>
+                {slowLoad
+                  ? <div className="p-3"><ProgressBar label="Loading mutation samples — taking longer than usual" /></div>
+                  : <ViewerLoading label="Loading mutation samples…" />}
+              </td></tr>
             )}
             {!loading && filtered.length === 0 && (
               <tr><td colSpan={hasBarcodes ? 12 : 11}>
@@ -1406,14 +1428,25 @@ function SampleSelectionPanel({
                           {isSel ? <CheckSquare className="w-4 h-4 text-[var(--accent-600)]" /> : <Square className="w-4 h-4 text-[var(--text-faint)]" />}
                         </td>
                         <td className="px-2 py-1 lims-id text-[var(--text)]">
-                          <button
-                            type="button"
-                            onClick={(e) => { e.stopPropagation(); setDetailSample(s); }}
-                            className="text-left hover:text-[var(--accent-600)] hover:underline decoration-dotted underline-offset-2 cursor-pointer"
-                            title="Open sample detail"
-                          >
-                            {s.name}
-                          </button>
+                          <Tooltip content={[
+                            s.name,
+                            `experiment: ${s.experiment}`,
+                            `breseq: ${s.breseq_registry_id ?? '—'}`,
+                            [s.replicate && `replicate ${s.replicate}`, s.strain, s.donor_dna, s.condition].filter(Boolean).join(' · ') || '—',
+                            `transfer: ${s.transfer ?? '—'} · mutations: ${muts}`,
+                            s.has_barcodes ? `verAB combos: ${s.verab_combinations ?? 0}` : 'no verAB barcodes',
+                            (s.growth_curve?.length ?? 0) >= 2 ? `growth curve: ${s.growth_curve!.length} points` : 'no growth curve',
+                            'Click name for full details',
+                          ].join('\n')}>
+                            <button
+                              type="button"
+                              onClick={(e) => { e.stopPropagation(); setDetailSample(s); }}
+                              className="text-left hover:text-[var(--accent-600)] hover:underline decoration-dotted underline-offset-2 cursor-pointer"
+                              title="Open sample detail"
+                            >
+                              {s.name}
+                            </button>
+                          </Tooltip>
                           {s.has_barcodes && (
                             <span className="ml-1 inline-flex items-center px-1 py-px rounded border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-900/30 text-[9.5px] font-semibold text-emerald-700 dark:text-emerald-300 align-middle">verAB</span>
                           )}
@@ -1463,8 +1496,17 @@ function SampleSelectionPanel({
                             ) : <span className="text-[var(--text-faint)]">-</span>}
                          </td>
                         <td className="px-2 py-1">
-                          <div className="flex justify-end">
+                          <div className="flex items-center justify-end gap-1">
                             <GrowthCurveSparkline data={s.growth_curve} odSources={s.od_sources} width={70} height={26} sample={s} onExpand={setGrowthCurveSample} />
+                            <button
+                              type="button"
+                              onClick={(e) => { e.stopPropagation(); setDetailSample(s); }}
+                              className="rounded p-0.5 text-[var(--text-faint)] hover:bg-[var(--surface-3)] hover:text-[var(--text)]"
+                              title="Open sample details"
+                              aria-label={`Open details for sample ${s.name}`}
+                            >
+                              <Info className="w-3.5 h-3.5" />
+                            </button>
                           </div>
                         </td>
                       </tr>
