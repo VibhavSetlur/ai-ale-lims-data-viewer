@@ -1605,6 +1605,21 @@ function ComparativePanel({
   const heatmapFigureRef = useRef<HTMLDivElement | null>(null);
   const [filtersHydrated, setFiltersHydrated] = useState(false);
 
+  // Debounce the mutation text filter (250 ms) so filtering does not re-run per keystroke.
+  const debouncedMutFilter = useDebouncedValue(mutFilter, 250);
+  // Loads longer than 3 s swap the skeleton for a progress bar so a slow
+  // query stays visible and announced instead of flashing.
+  const [slowLoad, setSlowLoad] = useState(false);
+  useEffect(() => {
+    if (!loading) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- Resets the slow-load flag when a load ends.
+      setSlowLoad(false);
+      return;
+    }
+    const id = setTimeout(() => setSlowLoad(true), 3000);
+    return () => clearTimeout(id);
+  }, [loading]);
+
   // Distinct mutation-call count per sample (>0 value), matching the count the
   // sample-detail modal shows. Single pass over the mutation rows.
   const mutationCountBySample = useMemo(() => {
@@ -1716,7 +1731,7 @@ function ComparativePanel({
   }, [selectedSamples]);
 
   const filteredMutations = useMemo(() => {
-    const q = mutFilter.trim().toLowerCase();
+    const q = debouncedMutFilter.trim().toLowerCase();
     return mutations
       .filter(m => metricFilter === 'all' || m.metric === metricFilter)
       .filter(m => snpTypes.size === 0 || snpTypes.has(m.type))
@@ -1740,7 +1755,7 @@ function ComparativePanel({
         const present = selectedSamples.reduce((acc, s) => acc + (typeof m.values[s.id] === 'number' && m.values[s.id] > 0 ? 1 : 0), 0);
         return present >= minPresence;
       });
-  }, [mutations, mutFilter, metricFilter, snpTypes, minFreq, minPresence, hideEmpty, selectedSamples]);
+  }, [mutations, debouncedMutFilter, metricFilter, snpTypes, minFreq, minPresence, hideEmpty, selectedSamples]);
 
   const sortedMutations = useMemo(() => {
     const dir = sortDir === 'asc' ? 1 : -1;
@@ -2009,7 +2024,9 @@ function ComparativePanel({
     URL.revokeObjectURL(url);
   };
 
-  if (loading) return <ViewerLoading label="Loading mutation comparison…" />;
+  if (loading) return slowLoad
+    ? <div className="p-3"><ProgressBar label="Loading mutation comparison — taking longer than usual" /></div>
+    : <ViewerLoading label="Loading mutation comparison…" />;
 
   if (selectedSamples.length === 0) {
     return (
@@ -2486,24 +2503,27 @@ function ComparativePanel({
                   const providedStyle = provided
                     ? { ...style, boxShadow: 'inset 0 0 0 2px #d97706, inset 0 0 0 3px rgba(255,255,255,0.55)' }
                     : style;
+                  const cellTip =
+                    (provided ? `PROVIDED in donor DNA (${s.donor_dna || 'donor'})${providedUnobserved ? ', not observed (0%)' : ''}. ` : '') +
+                    (hasVal
+                      ? `${m.gene} ${m.variant} in ${s.name}: ${formatMetric(v, m.metric)}${m.metric === 'frequency' ? ` (raw ${v.toFixed(3)})` : ''} · color scaled to ${m.metric === 'copy_number' ? `this copy-number row range ${range.min.toFixed(1)} to ${range.max.toFixed(1)}` : 'fixed frequency range 0% to 100%'}`
+                      : `${m.gene} ${m.variant} in ${s.name}: no data`) +
+                    '\nClick cell for details';
                   return (
                     <td
                       key={s.id}
                       style={providedStyle}
+                      onClick={() => setDetailMutation(m)}
                       className={cn(
-                        'border-l border-[var(--border)] dark:border-[var(--border)]/60 px-1.5 py-1 text-center tabular-nums text-[11.5px] relative',
+                        'border-l border-[var(--border)] dark:border-[var(--border)]/60 px-1.5 py-1 text-center tabular-nums text-[11.5px] relative cursor-pointer',
                         isChecked && 'border-t-2 border-b-2 border-l-2 !border-t-amber-400 !border-b-amber-400 !border-l-amber-400 dark:!border-t-amber-500 dark:!border-b-amber-500 dark:!border-l-amber-500',
                         isChecked && sampleIdx === visibleSamples.length - 1 && 'border-r-2 !border-r-amber-400 dark:!border-r-amber-500',
                         !hasVal && !provided && 'text-[var(--text-faint)] dark:text-[var(--text-faint)] bg-[var(--surface-2)]/50 dark:bg-[var(--surface)]/40'
                       )}
-                      title={
-                        (provided ? `PROVIDED in donor DNA (${s.donor_dna || 'donor'})${providedUnobserved ? ', not observed (0%)' : ''}. ` : '') +
-                        (hasVal
-                          ? `${m.gene} ${m.variant} in ${s.name}: ${formatMetric(v, m.metric)}${m.metric === 'frequency' ? ` (raw ${v.toFixed(3)})` : ''} · color scaled to ${m.metric === 'copy_number' ? `this copy-number row range ${range.min.toFixed(1)} to ${range.max.toFixed(1)}` : 'fixed frequency range 0% to 100%'}`
-                          : `${m.gene} ${m.variant} in ${s.name}: no data`)
-                      }
                     >
-                      {hasVal ? formatMetric(v, m.metric) : (providedUnobserved ? <span className="text-amber-600 dark:text-amber-400 text-[10px] font-semibold" title="provided in donor DNA, 0% abundance">0%</span> : '-')}
+                      <Tooltip content={cellTip}>
+                        {hasVal ? formatMetric(v, m.metric) : (providedUnobserved ? <span className="text-amber-600 dark:text-amber-400 text-[10px] font-semibold" title="provided in donor DNA, 0% abundance">0%</span> : '-')}
+                      </Tooltip>
                     </td>
                   );
                 })}
