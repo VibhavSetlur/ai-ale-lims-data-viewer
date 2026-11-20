@@ -1060,7 +1060,7 @@ function SampleLegend({ series, isolated, hoveredSampleId, onHover, onToggle }: 
 
 function FloatingTooltip({ tip }: { tip: HoverTip }) {
   return (
-    <div className="pointer-events-none absolute z-40 rounded bg-slate-900/95 px-2 py-1 font-mono text-[11px] text-white shadow-lg ring-1 ring-black/20" style={{ left: tip.x, top: tip.y, transform: `translate(${tip.flipX ? 'calc(-100% - 18px)' : '18px'}, ${tip.flipY ? '20px' : 'calc(-100% - 14px)'})`, whiteSpace: 'pre' }}>
+    <div className="pointer-events-none absolute z-40 rounded bg-[var(--text)]/95 px-2 py-1 font-mono text-[11px] text-[var(--paper-0)] shadow-lg ring-1 ring-[var(--border)]" style={{ left: tip.x, top: tip.y, transform: `translate(${tip.flipX ? 'calc(-100% - 18px)' : '18px'}, ${tip.flipY ? '20px' : 'calc(-100% - 14px)'})`, whiteSpace: 'pre' }}>
       {tip.text}
     </div>
   );

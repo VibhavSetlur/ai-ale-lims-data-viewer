@@ -429,7 +429,7 @@ export default function DgoAAlleleComparison({ selected, onPickSamples }: DgoAAl
                             return (
                               <span
                                 key={column}
-                                className={mismatched.has(column) ? 'rounded-sm bg-amber-300/70 text-slate-950' : undefined}
+                                className={mismatched.has(column) ? 'rounded-sm bg-amber-300/70 text-[var(--text)]' : undefined}
                               >
                                 {character}
                               </span>

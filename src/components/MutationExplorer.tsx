@@ -236,11 +236,11 @@ function formatMetric(value: number | undefined, metric: string): string {
 function snpTypeBadgeClass(snpType?: string): string {
   const t = (snpType ?? '').toLowerCase();
   if (t === 'nonsynonymous') return 'bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-900/30 dark:text-amber-300 dark:border-amber-700';
-  if (t === 'synonymous') return 'bg-slate-100 text-slate-700 border-slate-300 dark:bg-gray-700 dark:text-gray-300 dark:border-gray-600';
+  if (t === 'synonymous') return 'bg-[var(--surface-3)] text-[var(--text)] border-[var(--border-strong)] dark:bg-[var(--surface-2)] dark:text-[var(--text-soft)] dark:border-[var(--border-strong)]';
   if (t === 'nonsense' || t === 'small_indel' || t === 'large_deletion' || t.includes('indel') || t.includes('deletion'))
     return 'bg-red-100 text-red-700 border-red-300 dark:bg-red-900/30 dark:text-red-300 dark:border-red-700';
   if (t === 'intergenic') return 'bg-violet-100 text-violet-700 border-violet-300 dark:bg-violet-900/30 dark:text-violet-300 dark:border-violet-700';
-  return 'bg-slate-100 text-slate-600 border-slate-300 dark:bg-gray-700 dark:text-gray-300 dark:border-gray-600';
+  return 'bg-[var(--surface-3)] text-[var(--text-soft)] border-[var(--border-strong)] dark:bg-[var(--surface-2)] dark:text-[var(--text-soft)] dark:border-[var(--border-strong)]';
 }
 
 // Continuous heatmap color scaled to a [min,max] domain. Frequency cells pass the
@@ -632,7 +632,7 @@ export default function MutationExplorer({ initialTab, showInternalTabs = true }
             Compare Mutations
             <span className={cn(
               "ml-1.5 px-1.5 py-0.5 rounded text-[10px] tabular-nums",
-              selected.size > 0 ? "bg-[var(--accent-600)] text-white" : "bg-[var(--surface-3)] text-[var(--text-soft)]"
+              selected.size > 0 ? "bg-[var(--accent-600)] text-[var(--on-accent)]" : "bg-[var(--surface-3)] text-[var(--text-soft)]"
             )}>{selected.size}</span>
           </TabButton>
           <TabButton active={tab === 'growth'} onClick={() => setTab('growth')} icon={<TrendingUp className="w-3.5 h-3.5" />} tour="tab-growth-curves">
@@ -892,14 +892,14 @@ function ChipRow({
   if (options.length === 0) return null;
   return (
     <div className="flex items-center gap-1.5 flex-wrap text-[11px]">
-      <span className="text-slate-500 dark:text-gray-400 font-medium uppercase tracking-wider text-[10px] w-20 shrink-0">{label}</span>
+      <span className="text-[var(--text-soft)] dark:text-[var(--text-soft)] font-medium uppercase tracking-wider text-[10px] w-20 shrink-0">{label}</span>
       <select className="lims-select max-w-full" aria-label={`Add ${label} filter`} value="" onChange={event => { if (event.target.value) onToggle(event.target.value); }}>
         <option value="">Choose {label.toLowerCase()}…</option>
         {options.map(option => <option key={option.value} value={option.value}>{active.has(option.value) ? 'Selected · ' : ''}{option.value} ({option.count})</option>)}
       </select>
       {[...active].map(value => <button key={value} type="button" className="lims-chip lims-chip-accent" onClick={() => onToggle(value)} aria-label={`Remove ${label} filter: ${value}`}>{value} <X className="h-3 w-3" aria-hidden="true" /></button>)}
       {active.size > 0 && (
-        <button onClick={onClear} className="text-slate-400 dark:text-gray-500 hover:text-slate-700 dark:hover:text-gray-200 text-[10.5px]">
+        <button onClick={onClear} className="text-[var(--text-faint)] dark:text-[var(--text-faint)] hover:text-[var(--text)] dark:hover:text-[var(--text)] text-[10.5px]">
           clear
         </button>
       )}
@@ -1196,9 +1196,9 @@ function SampleSelectionPanel({
     <div className="flex flex-col h-full min-h-0">
       <div className="px-3 pt-2"><ViewInfo title="Sample Selection" description="Filter and select samples for mutation, growth, library-variant, and copy-number comparisons." detail="Options reflect the loaded read-only snapshot." /></div>
       {/* Search + summary row */}
-      <div className="px-3 py-2 border-b border-slate-200 dark:border-gray-700 flex items-center gap-2 bg-white dark:bg-gray-800 flex-wrap">
+      <div className="px-3 py-2 border-b border-[var(--border)] dark:border-[var(--border)] flex items-center gap-2 bg-[var(--surface)] dark:bg-[var(--surface)] flex-wrap">
         <div className="relative flex-1 max-w-md min-w-[180px]">
-          <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 dark:text-gray-500" />
+          <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--text-faint)] dark:text-[var(--text-faint)]" />
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
@@ -1222,7 +1222,7 @@ function SampleSelectionPanel({
         >
           <Filter className="w-3 h-3" /> Filters
           {activeFacetCount > 0 && (
-            <span className="ml-0.5 px-1 rounded-full bg-[var(--accent-600)] text-white text-[9.5px] font-semibold tabular-nums leading-none py-0.5">
+            <span className="ml-0.5 px-1 rounded-full bg-[var(--accent-600)] text-[var(--on-accent)] text-[9.5px] font-semibold tabular-nums leading-none py-0.5">
               {activeFacetCount}
             </span>
           )}
@@ -1281,7 +1281,7 @@ function SampleSelectionPanel({
 
       {/* Chip filter rows */}
       {showFilters && (
-        <div className="max-h-48 overflow-y-auto overscroll-contain px-3 py-2 border-b border-slate-200 dark:border-gray-700 bg-slate-50/60 dark:bg-gray-800/60 space-y-1.5" id="sample-filters" role="region" tabIndex={0} aria-label="Sample filters">
+        <div className="max-h-48 overflow-y-auto overscroll-contain px-3 py-2 border-b border-[var(--border)] dark:border-[var(--border)] bg-[var(--surface-2)]/60 dark:bg-[var(--surface)]/60 space-y-1.5" id="sample-filters" role="region" tabIndex={0} aria-label="Sample filters">
           <ChipRow label="Experiment" options={chipOptions.experiment} active={new Set(filters.chips.experiment)}
                    onToggle={v => toggleChip('experiment', v)} onClear={() => clearChip('experiment')} />
           <ChipRow label="Breseq run" options={chipOptions.breseq_registry_id} active={new Set(filters.chips.breseq_registry_id)}
@@ -1299,23 +1299,23 @@ function SampleSelectionPanel({
           <ChipRow label="verAB" options={chipOptions.verab} active={new Set(filters.chips.verab)}
                    onToggle={v => toggleChip('verab', v)} onClear={() => clearChip('verab')} />
           <div className="flex items-center gap-1.5 text-[11px]">
-            <span className="text-slate-500 dark:text-gray-400 font-medium uppercase tracking-wider text-[10px] w-20 shrink-0">Transfer</span>
+            <span className="text-[var(--text-soft)] dark:text-[var(--text-soft)] font-medium uppercase tracking-wider text-[10px] w-20 shrink-0">Transfer</span>
             <input
               type="number" placeholder="min"
               value={filters.transferMin ?? ''}
               onChange={e => setFilters(prev => ({ ...prev, transferMin: e.target.value === '' ? null : Number(e.target.value) }))}
-              className="w-16 text-[11px] border border-slate-300 dark:border-gray-600 rounded px-1.5 py-0.5 bg-white dark:bg-gray-700 dark:text-gray-100 outline-none tabular-nums"
+              className="w-16 text-[11px] border border-[var(--border-strong)] dark:border-[var(--border-strong)] rounded px-1.5 py-0.5 bg-[var(--surface)] dark:bg-[var(--surface-2)] dark:text-[var(--text)] outline-none tabular-nums"
             />
-            <span className="text-slate-400 dark:text-gray-500">to</span>
+            <span className="text-[var(--text-faint)] dark:text-[var(--text-faint)]">to</span>
             <input
               type="number" placeholder="max"
               value={filters.transferMax ?? ''}
               onChange={e => setFilters(prev => ({ ...prev, transferMax: e.target.value === '' ? null : Number(e.target.value) }))}
-              className="w-16 text-[11px] border border-slate-300 dark:border-gray-600 rounded px-1.5 py-0.5 bg-white dark:bg-gray-700 dark:text-gray-100 outline-none tabular-nums"
+              className="w-16 text-[11px] border border-[var(--border-strong)] dark:border-[var(--border-strong)] rounded px-1.5 py-0.5 bg-[var(--surface)] dark:bg-[var(--surface-2)] dark:text-[var(--text)] outline-none tabular-nums"
             />
             {(filters.transferMin !== null || filters.transferMax !== null) && (
               <button onClick={() => setFilters(prev => ({ ...prev, transferMin: null, transferMax: null }))}
-                      className="text-slate-400 dark:text-gray-500 hover:text-slate-700 dark:hover:text-gray-200 text-[10.5px]">clear</button>
+                      className="text-[var(--text-faint)] dark:text-[var(--text-faint)] hover:text-[var(--text)] dark:hover:text-[var(--text)] text-[10.5px]">clear</button>
             )}
           </div>
         </div>
@@ -1987,20 +1987,20 @@ function ComparativePanel({
     <div className="flex flex-col h-full min-h-0">
       <div className="px-3 pt-2"><ViewInfo title="Compare Mutations" description="Compare mutation frequencies and copy-number measurements across selected samples in one matrix." detail="Frequencies use fixed 0-100%; copy-number rows use their displayed numeric scale." /></div>
       {/* Controls */}
-      <div className="px-3 py-2 border-b border-slate-200 dark:border-gray-700 bg-white dark:bg-gray-800 flex items-center gap-2 flex-wrap" data-tour="compare-controls">
+      <div className="px-3 py-2 border-b border-[var(--border)] dark:border-[var(--border)] bg-[var(--surface)] dark:bg-[var(--surface)] flex items-center gap-2 flex-wrap" data-tour="compare-controls">
         <div className="relative">
-          <Filter className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 dark:text-gray-500" />
+          <Filter className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--text-faint)] dark:text-[var(--text-faint)]" />
           <input
             value={mutFilter}
             onChange={e => setMutFilter(e.target.value)}
             aria-label="Search mutations" placeholder="Filter mutations (gene, variant, type…)"
-            className="pl-8 pr-2 py-1 text-[12px] border border-slate-300 dark:border-gray-600 rounded bg-white dark:bg-gray-700 dark:text-gray-100 outline-none w-60"
+            className="pl-8 pr-2 py-1 text-[12px] border border-[var(--border-strong)] dark:border-[var(--border-strong)] rounded bg-[var(--surface)] dark:bg-[var(--surface-2)] dark:text-[var(--text)] outline-none w-60"
           />
         </div>
         <select
           value={metricFilter}
           onChange={e => setMetricFilter(e.target.value as 'all' | 'frequency' | 'copy_number')}
-          className="text-[12px] border border-slate-300 dark:border-gray-600 rounded px-2 py-1 bg-white dark:bg-gray-700 dark:text-gray-100 outline-none"
+          className="text-[12px] border border-[var(--border-strong)] dark:border-[var(--border-strong)] rounded px-2 py-1 bg-[var(--surface)] dark:bg-[var(--surface-2)] dark:text-[var(--text)] outline-none"
         >
           <option value="all">All metrics</option>
           <option value="frequency">Frequency only</option>
@@ -2009,36 +2009,36 @@ function ComparativePanel({
         <details className="min-w-0 basis-full rounded-md border border-[var(--border)] p-2">
           <summary className="cursor-pointer text-[12px] font-medium">Filters · presence, frequency and empty rows/columns</summary>
           <div className="mt-2 flex flex-wrap items-center gap-3">
-        <label className="text-[11px] text-slate-600 dark:text-gray-300 flex items-center gap-1.5">
+        <label className="text-[11px] text-[var(--text-soft)] dark:text-[var(--text-soft)] flex items-center gap-1.5">
           min. samples present
           <input
             type="number" min={0} max={selectedSamples.length}
             value={minPresence}
             onChange={e => setMinPresence(Math.max(0, Math.min(selectedSamples.length, parseInt(e.target.value || '0', 10))))}
-            className="w-14 text-[12px] border border-slate-300 dark:border-gray-600 rounded px-1.5 py-0.5 bg-white dark:bg-gray-700 dark:text-gray-100 outline-none tabular-nums"
+            className="w-14 text-[12px] border border-[var(--border-strong)] dark:border-[var(--border-strong)] rounded px-1.5 py-0.5 bg-[var(--surface)] dark:bg-[var(--surface-2)] dark:text-[var(--text)] outline-none tabular-nums"
           />
         </label>
-        <label className="text-[11px] text-slate-600 dark:text-gray-300 flex items-center gap-1.5" title="Hide rows whose maximum frequency across selected samples is below this threshold">
+        <label className="text-[11px] text-[var(--text-soft)] dark:text-[var(--text-soft)] flex items-center gap-1.5" title="Hide rows whose maximum frequency across selected samples is below this threshold">
           min. frequency
           <input
             type="number" min={0} max={1} step={0.05}
             value={minFreq}
             onChange={e => setMinFreq(Math.max(0, Math.min(1, parseFloat(e.target.value || '0'))))}
-            className="w-16 text-[12px] border border-slate-300 dark:border-gray-600 rounded px-1.5 py-0.5 bg-white dark:bg-gray-700 dark:text-gray-100 outline-none tabular-nums"
+            className="w-16 text-[12px] border border-[var(--border-strong)] dark:border-[var(--border-strong)] rounded px-1.5 py-0.5 bg-[var(--surface)] dark:bg-[var(--surface-2)] dark:text-[var(--text)] outline-none tabular-nums"
           />
         </label>
-        <label className="text-[11px] text-slate-600 dark:text-gray-300 flex items-center gap-1" title="Drop mutation rows whose visible cells are all empty">
-          <input type="checkbox" checked={hideEmpty} onChange={e => setHideEmpty(e.target.checked)} className="accent-blue-600" />
+        <label className="text-[11px] text-[var(--text-soft)] dark:text-[var(--text-soft)] flex items-center gap-1" title="Drop mutation rows whose visible cells are all empty">
+          <input type="checkbox" checked={hideEmpty} onChange={e => setHideEmpty(e.target.checked)} className="accent-[var(--accent-500)]" />
           hide empty rows
         </label>
-        <label className="text-[11px] text-slate-600 dark:text-gray-300 flex items-center gap-1" title="Drop sample columns whose every visible mutation cell has no value (useful for screening for a mutation across the full DB)">
-          <input type="checkbox" checked={hideEmptySamples} onChange={e => setHideEmptySamples(e.target.checked)} className="accent-blue-600" />
+        <label className="text-[11px] text-[var(--text-soft)] dark:text-[var(--text-soft)] flex items-center gap-1" title="Drop sample columns whose every visible mutation cell has no value (useful for screening for a mutation across the full DB)">
+          <input type="checkbox" checked={hideEmptySamples} onChange={e => setHideEmptySamples(e.target.checked)} className="accent-[var(--accent-500)]" />
           hide empty columns
         </label>
           </div>
         </details>
 
-        <div className="text-[11px] text-slate-500 dark:text-gray-400 ml-auto tabular-nums">
+        <div className="text-[11px] text-[var(--text-soft)] dark:text-[var(--text-soft)] ml-auto tabular-nums">
           {hiddenSampleCount > 0
             ? <>{visibleSamples.length}/{selectedSamples.length} samples · {renderedMutations.length}/{mutations.length} mutations</>
             : <>{selectedSamples.length} samples · {renderedMutations.length}/{mutations.length} mutations</>
@@ -2051,7 +2051,7 @@ function ComparativePanel({
             'flex items-center gap-1 px-2 py-1 text-[11px] rounded border transition-colors',
             compareMutationsOnly
               ? 'border-blue-400 dark:border-blue-600 bg-blue-600 text-white hover:bg-blue-700'
-              : 'border-slate-300 dark:border-gray-600 text-slate-600 dark:text-gray-300 hover:bg-slate-50 dark:hover:bg-gray-700 disabled:opacity-40 disabled:cursor-not-allowed'
+              : 'border-[var(--border-strong)] dark:border-[var(--border-strong)] text-[var(--text-soft)] dark:text-[var(--text-soft)] hover:bg-[var(--surface-2)] dark:hover:bg-[var(--surface-2)] disabled:opacity-40 disabled:cursor-not-allowed'
           )}
           title={compareMutationsOnly
             ? 'Showing only the checked mutation subset. Click to show all (selection kept).'
@@ -2064,7 +2064,7 @@ function ComparativePanel({
         </button>
         <button
           onClick={exportCsv}
-          className="flex items-center gap-1 px-2 py-1 text-[11px] text-slate-600 dark:text-gray-300 border border-slate-300 dark:border-gray-600 rounded hover:bg-slate-50 dark:hover:bg-gray-700"
+          className="flex items-center gap-1 px-2 py-1 text-[11px] text-[var(--text-soft)] dark:text-[var(--text-soft)] border border-[var(--border-strong)] dark:border-[var(--border-strong)] rounded hover:bg-[var(--surface-2)] dark:hover:bg-[var(--surface-2)]"
           title="Export the current comparison as CSV"
           disabled={renderedMutations.length === 0}
         >
@@ -2095,7 +2095,7 @@ function ComparativePanel({
       </div>
       {/* SNP type filter pills */}
       {availableSnpTypes.length > 0 && (
-        <div className="px-3 py-1.5 border-b border-slate-200 dark:border-gray-700 bg-slate-50/60 dark:bg-gray-800/60 flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-gray-400 flex-wrap">
+        <div className="px-3 py-1.5 border-b border-[var(--border)] dark:border-[var(--border)] bg-[var(--surface-2)]/60 dark:bg-[var(--surface)]/60 flex items-center gap-1.5 text-[11px] text-[var(--text-soft)] dark:text-[var(--text-soft)] flex-wrap">
           <span className="mr-1">Mutation class:</span>
           {availableSnpTypes.map(t => {
             const active = snpTypes.has(t);
@@ -2107,7 +2107,7 @@ function ComparativePanel({
                   'px-1.5 py-0.5 rounded border text-[11px] transition-colors',
                   active
                     ? 'border-blue-300 dark:border-blue-700 bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300'
-                    : 'border-slate-200 dark:border-gray-600 hover:bg-slate-100 dark:hover:bg-gray-700 text-slate-600 dark:text-gray-300'
+                    : 'border-[var(--border)] dark:border-[var(--border-strong)] hover:bg-[var(--surface-3)] dark:hover:bg-[var(--surface-2)] text-[var(--text-soft)] dark:text-[var(--text-soft)]'
                 )}
                 title={`Filter to ${t} mutations`}
               >
@@ -2116,16 +2116,16 @@ function ComparativePanel({
             );
           })}
           {snpTypes.size > 0 && (
-            <button onClick={() => setSnpTypes(new Set())} className="ml-1 text-slate-400 dark:text-gray-500 hover:text-slate-700 dark:hover:text-gray-200">clear</button>
+            <button onClick={() => setSnpTypes(new Set())} className="ml-1 text-[var(--text-faint)] dark:text-[var(--text-faint)] hover:text-[var(--text)] dark:hover:text-[var(--text)]">clear</button>
           )}
-          <span className="ml-auto text-slate-400 dark:text-gray-500">
+          <span className="ml-auto text-[var(--text-faint)] dark:text-[var(--text-faint)]">
             {snpTypes.size === 0 ? 'showing all classes' : `${snpTypes.size} class(es) selected`}
           </span>
         </div>
       )}
 
       {/* Group by: ordered column-grouping levels with reorder + enable/disable */}
-      <div className="px-3 py-1.5 border-b border-slate-200 dark:border-gray-700 bg-slate-50/60 dark:bg-gray-800/60 flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-gray-400 flex-wrap">
+      <div className="px-3 py-1.5 border-b border-[var(--border)] dark:border-[var(--border)] bg-[var(--surface-2)]/60 dark:bg-[var(--surface)]/60 flex items-center gap-1.5 text-[11px] text-[var(--text-soft)] dark:text-[var(--text-soft)] flex-wrap">
         <span className="mr-1" title="Choose how sample columns are grouped and ordered (outermost level first).">Group columns by:</span>
         {groupOrder.map((key, idx) => {
           const level = GROUP_LEVEL_BY_KEY.get(key);
@@ -2165,14 +2165,14 @@ function ComparativePanel({
         })}
         {disabledGroupLevels.length > 0 && (
           <span className="inline-flex items-center gap-1 flex-wrap">
-            <span className="ml-1 text-slate-400 dark:text-gray-500">add:</span>
+            <span className="ml-1 text-[var(--text-faint)] dark:text-[var(--text-faint)]">add:</span>
             {disabledGroupLevels.map(key => {
               const level = GROUP_LEVEL_BY_KEY.get(key);
               return (
                 <button
                   key={key}
                   onClick={() => enableGroupLevel(key)}
-                  className="px-1.5 py-0.5 rounded border border-slate-200 dark:border-gray-600 hover:bg-slate-100 dark:hover:bg-gray-700 text-slate-600 dark:text-gray-300 text-[11px]"
+                  className="px-1.5 py-0.5 rounded border border-[var(--border)] dark:border-[var(--border-strong)] hover:bg-[var(--surface-3)] dark:hover:bg-[var(--surface-2)] text-[var(--text-soft)] dark:text-[var(--text-soft)] text-[11px]"
                   title={`Group columns by ${level ? level.label : key}`}
                 >
                   + {level ? level.label : key}
@@ -2183,7 +2183,7 @@ function ComparativePanel({
         )}
         <button
           onClick={() => setGroupOrder(DEFAULT_GROUP_ORDER)}
-          className="ml-1 text-slate-400 dark:text-gray-500 hover:text-slate-700 dark:hover:text-gray-200"
+          className="ml-1 text-[var(--text-faint)] dark:text-[var(--text-faint)] hover:text-[var(--text)] dark:hover:text-[var(--text)]"
           title="Reset grouping to the default order"
         >
           reset
@@ -2191,7 +2191,7 @@ function ComparativePanel({
       </div>
 
       {/* Sort chips */}
-      <div className="px-3 py-1.5 border-b border-slate-200 dark:border-gray-700 bg-slate-50/60 dark:bg-gray-800/60 flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-gray-400 flex-wrap">
+      <div className="px-3 py-1.5 border-b border-[var(--border)] dark:border-[var(--border)] bg-[var(--surface-2)]/60 dark:bg-[var(--surface)]/60 flex items-center gap-1.5 text-[11px] text-[var(--text-soft)] dark:text-[var(--text-soft)] flex-wrap">
         <span className="mr-1">Sort mutations by:</span>
         <SortChip label="gene" active={sortKey === 'gene'} dir={sortDir} onClick={() => toggleSort('gene')} />
         <SortChip label="variant" active={sortKey === 'variant'} dir={sortDir} onClick={() => toggleSort('variant')} />
@@ -2201,14 +2201,14 @@ function ComparativePanel({
         <SortChip label="spread" active={sortKey === 'spread'} dir={sortDir} onClick={() => toggleSort('spread')} />
         <SortChip label="# samples present" active={sortKey === 'presence'} dir={sortDir} onClick={() => toggleSort('presence')} />
         {sortKey && (
-          <button onClick={() => setSortKey(null)} className="ml-1 text-slate-400 dark:text-gray-500 hover:text-slate-700 dark:hover:text-gray-200">unsort</button>
+          <button onClick={() => setSortKey(null)} className="ml-1 text-[var(--text-faint)] dark:text-[var(--text-faint)] hover:text-[var(--text)] dark:hover:text-[var(--text)]">unsort</button>
         )}
         <button
           onClick={() => setCompactHeaders(c => !c)}
           className={cn('ml-auto flex items-center gap-1 px-2 py-0.5 rounded border text-[11px] font-medium',
             compactHeaders
               ? 'border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300'
-              : 'border-slate-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-slate-600 dark:text-gray-300 hover:bg-slate-50 dark:hover:bg-gray-600')}
+              : 'border-[var(--border)] dark:border-[var(--border-strong)] bg-[var(--surface)] dark:bg-[var(--surface-2)] text-[var(--text-soft)] dark:text-[var(--text-soft)] hover:bg-[var(--surface-2)] dark:hover:bg-[var(--surface-3)]')}
           title="Compact headers: hide the per-sample condition and growth-curve rows to give the heatmap more vertical room. Copy number rows stay pinned at the top."
         >
           {compactHeaders ? 'Compact headers: on' : 'Compact headers: off'}
@@ -2226,16 +2226,16 @@ function ComparativePanel({
       <div ref={heatmapFigureRef} className="flex-1 min-h-0 overflow-auto relative" role="region" aria-label="Mutation heatmap — scroll horizontally for all samples" tabIndex={0}>
         <table className="text-[12px] border-separate" style={{ borderSpacing: 0 }}>
           {/* Sticky top: column groups + sample info rows + growth curves */}
-          <thead className="sticky top-0 z-30 bg-white dark:bg-gray-800">
+          <thead className="sticky top-0 z-30 bg-[var(--surface)] dark:bg-[var(--surface)]">
             {/* Grouping bands: one row per enabled grouping level (outermost first).
                 Compact mode shows ONLY the outermost band to reclaim vertical space. */}
             {(compactHeaders ? columnBands.slice(0, 1) : columnBands).map((band, bandIdx) => (
               <tr key={band.levelKey}>
                 <th className={cn(
-                  'sticky left-0 z-40 border-b border-r border-slate-200 dark:border-gray-700 px-2 py-1 text-left text-[10px] uppercase tracking-wider text-slate-500 dark:text-gray-400',
+                  'sticky left-0 z-40 border-b border-r border-[var(--border)] dark:border-[var(--border)] px-2 py-1 text-left text-[10px] uppercase tracking-wider text-[var(--text-soft)] dark:text-[var(--text-soft)]',
                   bandIdx === 0
-                    ? 'bg-slate-100 dark:bg-gray-800 min-w-[200px]'
-                    : 'bg-slate-50 dark:bg-gray-900'
+                    ? 'bg-[var(--surface-3)] dark:bg-[var(--surface)] min-w-[200px]'
+                    : 'bg-[var(--surface-2)] dark:bg-[var(--paper-0)]'
                 )}>
                   {band.levelLabel}
                 </th>
@@ -2253,10 +2253,10 @@ function ComparativePanel({
                     tabIndex={0}
                     role="button"
                     className={cn(
-                      'border-b border-l border-slate-200 dark:border-gray-700 px-2 py-1 text-[11px] whitespace-nowrap text-center cursor-pointer hover:bg-blue-50 dark:hover:bg-blue-900/20',
+                      'border-b border-l border-[var(--border)] dark:border-[var(--border)] px-2 py-1 text-[11px] whitespace-nowrap text-center cursor-pointer hover:bg-blue-50 dark:hover:bg-blue-900/20',
                       bandIdx === 0
-                        ? 'bg-slate-100 dark:bg-gray-800 font-semibold text-slate-700 dark:text-gray-200'
-                        : 'bg-slate-50 dark:bg-gray-900 font-medium text-slate-600 dark:text-gray-300'
+                        ? 'bg-[var(--surface-3)] dark:bg-[var(--surface)] font-semibold text-[var(--text)] dark:text-[var(--text)]'
+                        : 'bg-[var(--surface-2)] dark:bg-[var(--paper-0)] font-medium text-[var(--text-soft)] dark:text-[var(--text-soft)]'
                     )}
                     title={`Open ${band.levelLabel} group details (${cell.rows.length} visible of ${cell.fullRows.length} selected sample${cell.fullRows.length === 1 ? '' : 's'})`}
                     >
@@ -2268,42 +2268,42 @@ function ComparativePanel({
             ))}
             {/* Sample name + transfer */}
             <tr>
-              <th className="sticky left-0 z-40 bg-white dark:bg-gray-800 border-b border-r border-slate-200 dark:border-gray-700 px-2 py-1 text-left text-[10px] uppercase tracking-wider text-slate-500 dark:text-gray-400">
+              <th className="sticky left-0 z-40 bg-[var(--surface)] dark:bg-[var(--surface)] border-b border-r border-[var(--border)] dark:border-[var(--border)] px-2 py-1 text-left text-[10px] uppercase tracking-wider text-[var(--text-soft)] dark:text-[var(--text-soft)]">
                 Sample
               </th>
               {visibleSamples.map(s => (
-                <th key={s.id} className="border-b border-l border-slate-200 dark:border-gray-700 px-1.5 py-1 whitespace-nowrap min-w-[88px] max-w-[160px] overflow-hidden bg-white dark:bg-gray-800">
+                <th key={s.id} className="border-b border-l border-[var(--border)] dark:border-[var(--border)] px-1.5 py-1 whitespace-nowrap min-w-[88px] max-w-[160px] overflow-hidden bg-[var(--surface)] dark:bg-[var(--surface)]">
                   <div className="flex items-start justify-between gap-1">
                     <button
                       type="button"
                       onClick={() => setDetailSample(s)}
-                      className="text-[11px] font-mono text-slate-800 dark:text-gray-100 leading-tight truncate text-left hover:text-blue-600 dark:hover:text-blue-400 hover:underline decoration-dotted underline-offset-2 cursor-pointer"
+                      className="text-[11px] font-mono text-[var(--text)] dark:text-[var(--text)] leading-tight truncate text-left hover:text-blue-600 dark:hover:text-blue-400 hover:underline decoration-dotted underline-offset-2 cursor-pointer"
                       title={`${s.name}\nOpen sample detail`}
                     >{s.name}</button>
                     <button
                       type="button"
                       onClick={() => { const next = new Set(selected); next.delete(s.id); setSelected(next); }}
-                      className="text-slate-300 dark:text-gray-600 hover:text-red-500"
+                      className="text-[var(--text-faint)] dark:text-[var(--text-faint)] hover:text-red-500"
                       title="Remove from comparison"
                       aria-label={`Remove ${s.name} from comparison`}
                     >
                       <X className="w-3 h-3" />
                     </button>
                   </div>
-                  <div className="text-[10px] text-slate-500 dark:text-gray-400 mt-0.5 flex flex-wrap gap-1">
+                  <div className="text-[10px] text-[var(--text-soft)] dark:text-[var(--text-soft)] mt-0.5 flex flex-wrap gap-1">
                     {s.strain && <span>{s.strain}</span>}
-                    {typeof s.transfer === 'number' && <span className="px-1 rounded bg-slate-100 dark:bg-gray-700">t={s.transfer}</span>}
+                    {typeof s.transfer === 'number' && <span className="px-1 rounded bg-[var(--surface-3)] dark:bg-[var(--surface-2)]">t={s.transfer}</span>}
                   </div>
                 </th>
               ))}
             </tr>
             {/* Breseq registry */}
             <tr>
-              <th className="sticky left-0 z-40 bg-white dark:bg-gray-800 border-b border-r border-slate-200 dark:border-gray-700 px-2 py-1 text-left text-[10px] uppercase tracking-wider text-slate-500 dark:text-gray-400">
+              <th className="sticky left-0 z-40 bg-[var(--surface)] dark:bg-[var(--surface)] border-b border-r border-[var(--border)] dark:border-[var(--border)] px-2 py-1 text-left text-[10px] uppercase tracking-wider text-[var(--text-soft)] dark:text-[var(--text-soft)]">
                 Breseq run
               </th>
               {visibleSamples.map(s => (
-                <th key={s.id} className="border-b border-l border-slate-200 dark:border-gray-700 px-1.5 py-1 text-[10.5px] font-mono font-normal text-slate-500 dark:text-gray-400 text-center bg-white dark:bg-gray-800 whitespace-nowrap">
+                <th key={s.id} className="border-b border-l border-[var(--border)] dark:border-[var(--border)] px-1.5 py-1 text-[10.5px] font-mono font-normal text-[var(--text-soft)] dark:text-[var(--text-soft)] text-center bg-[var(--surface)] dark:bg-[var(--surface)] whitespace-nowrap">
                   {s.breseq_registry_id ?? ''}
                 </th>
               ))}
@@ -2311,11 +2311,11 @@ function ComparativePanel({
             {/* Condition (hidden in compact mode) */}
             {!compactHeaders && (
             <tr>
-              <th className="sticky left-0 z-40 bg-white dark:bg-gray-800 border-b border-r border-slate-200 dark:border-gray-700 px-2 py-1 text-left text-[10px] uppercase tracking-wider text-slate-500 dark:text-gray-400">
+              <th className="sticky left-0 z-40 bg-[var(--surface)] dark:bg-[var(--surface)] border-b border-r border-[var(--border)] dark:border-[var(--border)] px-2 py-1 text-left text-[10px] uppercase tracking-wider text-[var(--text-soft)] dark:text-[var(--text-soft)]">
                 Condition
               </th>
               {visibleSamples.map(s => (
-                <th key={s.id} className="border-b border-l border-slate-200 dark:border-gray-700 px-1.5 py-1 text-[10.5px] font-normal text-slate-500 dark:text-gray-400 text-center bg-white dark:bg-gray-800 whitespace-nowrap">
+                <th key={s.id} className="border-b border-l border-[var(--border)] dark:border-[var(--border)] px-1.5 py-1 text-[10.5px] font-normal text-[var(--text-soft)] dark:text-[var(--text-soft)] text-center bg-[var(--surface)] dark:bg-[var(--surface)] whitespace-nowrap">
                   {s.condition ?? ''}
                 </th>
               ))}
@@ -2323,34 +2323,34 @@ function ComparativePanel({
             )}
             {/* Growth curve sparklines */}
             <tr>
-              <th className="sticky left-0 z-40 bg-white dark:bg-gray-800 border-b-2 border-r border-slate-200 dark:border-gray-700 px-2 py-1 text-left text-[10px] uppercase tracking-wider text-slate-500 dark:text-gray-400"
+              <th className="sticky left-0 z-40 bg-[var(--surface)] dark:bg-[var(--surface)] border-b-2 border-r border-[var(--border)] dark:border-[var(--border)] px-2 py-1 text-left text-[10px] uppercase tracking-wider text-[var(--text-soft)] dark:text-[var(--text-soft)]"
                   title="OD growth curves are scaled to a shared y-axis so they're directly comparable across columns.">
                 <div className="flex items-center justify-between gap-2">
                   <span>
                     OD growth
-                    <span className="ml-1 text-slate-300 dark:text-gray-600 font-normal normal-case">(max {curveScale.yMax.toFixed(2)})</span>
+                    <span className="ml-1 text-[var(--text-faint)] dark:text-[var(--text-faint)] font-normal normal-case">(max {curveScale.yMax.toFixed(2)})</span>
                   </span>
                   <span className="flex items-center gap-1 normal-case">
                     <button
                       onClick={toggleAllMutations}
                       disabled={sortedMutations.length === 0}
-                      className="flex items-center justify-center w-5 h-5 rounded hover:bg-slate-100 dark:hover:bg-gray-700 disabled:opacity-30"
+                      className="flex items-center justify-center w-5 h-5 rounded hover:bg-[var(--surface-3)] dark:hover:bg-[var(--surface-2)] disabled:opacity-30"
                       title={allVisibleChecked ? 'Clear all checked (filtered)' : 'Check all (filtered)'}
                     >
                       {allVisibleChecked
                         ? <CheckSquare className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
                         : checkedVisibleCount > 0
                           ? <CheckSquare className="w-3.5 h-3.5 text-blue-500/60 dark:text-blue-400/60" />
-                          : <Square className="w-3.5 h-3.5 text-slate-300 dark:text-gray-600" />}
+                          : <Square className="w-3.5 h-3.5 text-[var(--text-faint)] dark:text-[var(--text-faint)]" />}
                     </button>
                     {checkedVisibleCount > 0 && (
-                      <span className="text-[9px] tabular-nums font-normal text-slate-400 dark:text-gray-500">{checkedVisibleCount}</span>
+                      <span className="text-[9px] tabular-nums font-normal text-[var(--text-faint)] dark:text-[var(--text-faint)]">{checkedVisibleCount}</span>
                     )}
                   </span>
                 </div>
               </th>
               {visibleSamples.map(s => (
-                <th key={s.id} className="border-b-2 border-l border-slate-200 dark:border-gray-700 px-1 py-1 bg-white dark:bg-gray-800">
+                <th key={s.id} className="border-b-2 border-l border-[var(--border)] dark:border-[var(--border)] px-1 py-1 bg-[var(--surface)] dark:bg-[var(--surface)]">
                   {/* Growth curves stay visible in compact mode; only the text
                       metadata rows (experiment/condition/strain/DNA/replicate) are
                       collapsed to reclaim vertical space. */}
@@ -2388,16 +2388,16 @@ function ComparativePanel({
               <tr
                 key={m.id}
                 className={cn(
-                  'border-b border-slate-100 dark:border-gray-700/60',
-                  isChecked ? 'bg-amber-50/80 dark:bg-amber-900/20' : 'hover:bg-slate-50/60 dark:hover:bg-gray-700/30'
+                  'border-b border-[var(--border)] dark:border-[var(--border)]/60',
+                  isChecked ? 'bg-amber-50/80 dark:bg-amber-900/20' : 'hover:bg-[var(--surface-2)]/60 dark:hover:bg-[var(--surface-2)]/30'
                 )}
               >
                 <th
                   className={cn(
-                    'sticky left-0 z-20 border-r border-slate-200 dark:border-gray-700 px-2 py-1 text-left whitespace-nowrap min-w-[200px] max-w-[280px]',
+                    'sticky left-0 z-20 border-r border-[var(--border)] dark:border-[var(--border)] px-2 py-1 text-left whitespace-nowrap min-w-[200px] max-w-[280px]',
                     isChecked
                       ? 'bg-amber-50 dark:bg-amber-950 border-t-2 border-b-2 border-l-2 border-r-2 !border-t-amber-400 !border-b-amber-400 !border-l-amber-400 !border-r-amber-400 dark:!border-t-amber-500 dark:!border-b-amber-500 dark:!border-l-amber-500 dark:!border-r-amber-500'
-                      : 'bg-white dark:bg-gray-800'
+                      : 'bg-[var(--surface)] dark:bg-[var(--surface)]'
                   )}
                 >
                   <div className="flex items-start gap-1.5">
@@ -2409,22 +2409,22 @@ function ComparativePanel({
                     >
                       {isChecked
                         ? <CheckSquare className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-                        : <Square className="w-4 h-4 text-slate-300 dark:text-gray-600 hover:text-slate-400 dark:hover:text-gray-500" />}
+                        : <Square className="w-4 h-4 text-[var(--text-faint)] dark:text-[var(--text-faint)] hover:text-[var(--text-faint)] dark:hover:text-[var(--text-faint)]" />}
                     </button>
                     <button
                       onClick={(e) => { e.stopPropagation(); setDetailMutation(m); }}
                       className="leading-tight text-left min-w-0 group cursor-pointer"
                       title="Click for details"
                     >
-                      <div className="text-[12px] font-medium text-slate-800 dark:text-gray-100 truncate group-hover:text-blue-600 dark:group-hover:text-blue-400 group-hover:underline decoration-dotted underline-offset-2">
+                      <div className="text-[12px] font-medium text-[var(--text)] dark:text-[var(--text)] truncate group-hover:text-blue-600 dark:group-hover:text-blue-400 group-hover:underline decoration-dotted underline-offset-2">
                         {m.metric === 'copy_number' && <span className="mr-1 px-1 rounded bg-violet-100 dark:bg-violet-900/40 text-violet-700 dark:text-violet-300 text-[9px] font-semibold uppercase align-middle" title="Copy number region (pinned to top)">CN</span>}
                         {m.providedIn && m.providedIn.length > 0 && <span className="mr-1 px-1 rounded bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300 text-[9px] font-semibold uppercase align-middle ring-1 ring-amber-400/60" title={`Provided as donor DNA in ${m.providedIn.length} sample${m.providedIn.length === 1 ? '' : 's'} (supplied, not spontaneous)`}>provided</span>}
-                        {m.gene} <span className="font-normal text-slate-500 dark:text-gray-400 group-hover:text-blue-500 dark:group-hover:text-blue-400">/ {m.variant}</span>
+                        {m.gene} <span className="font-normal text-[var(--text-soft)] dark:text-[var(--text-soft)] group-hover:text-blue-500 dark:group-hover:text-blue-400">/ {m.variant}</span>
                       </div>
-                      <div className="text-[10px] text-slate-400 dark:text-gray-500 truncate">
+                      <div className="text-[10px] text-[var(--text-faint)] dark:text-[var(--text-faint)] truncate">
                         {m.type} · {m.metric}
-                        {m.detail?.seq_id ? <span className="ml-1 font-mono text-slate-400 dark:text-gray-500">{m.detail.seq_id}</span> : null}
-                        {m.gene_product ? <span className="ml-1 italic text-slate-500 dark:text-gray-400">· {m.gene_product}</span> : null}
+                        {m.detail?.seq_id ? <span className="ml-1 font-mono text-[var(--text-faint)] dark:text-[var(--text-faint)]">{m.detail.seq_id}</span> : null}
+                        {m.gene_product ? <span className="ml-1 italic text-[var(--text-soft)] dark:text-[var(--text-soft)]">· {m.gene_product}</span> : null}
                       </div>
                     </button>
                   </div>
@@ -2449,10 +2449,10 @@ function ComparativePanel({
                       key={s.id}
                       style={providedStyle}
                       className={cn(
-                        'border-l border-slate-100 dark:border-gray-700/60 px-1.5 py-1 text-center tabular-nums text-[11.5px] relative',
+                        'border-l border-[var(--border)] dark:border-[var(--border)]/60 px-1.5 py-1 text-center tabular-nums text-[11.5px] relative',
                         isChecked && 'border-t-2 border-b-2 border-l-2 !border-t-amber-400 !border-b-amber-400 !border-l-amber-400 dark:!border-t-amber-500 dark:!border-b-amber-500 dark:!border-l-amber-500',
                         isChecked && sampleIdx === visibleSamples.length - 1 && 'border-r-2 !border-r-amber-400 dark:!border-r-amber-500',
-                        !hasVal && !provided && 'text-slate-300 dark:text-gray-600 bg-slate-50/50 dark:bg-gray-800/40'
+                        !hasVal && !provided && 'text-[var(--text-faint)] dark:text-[var(--text-faint)] bg-[var(--surface-2)]/50 dark:bg-[var(--surface)]/40'
                       )}
                       title={
                         (provided ? `PROVIDED in donor DNA (${s.donor_dna || 'donor'})${providedUnobserved ? ', not observed (0%)' : ''}. ` : '') +
@@ -3932,7 +3932,7 @@ function CodonChangeViz({
 }) {
   const effect = aaEffect(aaRef, aaNew, snpType);
   const effClasses =
-    effect === 'synonymous' ? 'bg-slate-100 text-slate-700 border-slate-300 dark:bg-gray-700 dark:text-gray-200 dark:border-gray-600'
+    effect === 'synonymous' ? 'bg-[var(--surface-3)] text-[var(--text)] border-[var(--border-strong)] dark:bg-[var(--surface-2)] dark:text-[var(--text)] dark:border-[var(--border-strong)]'
     : effect === 'nonsense' ? 'bg-red-100 text-red-700 border-red-300 dark:bg-red-900/30 dark:text-red-300 dark:border-red-700'
     : 'bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-900/30 dark:text-amber-300 dark:border-amber-700';
   const effLabel =
@@ -4576,7 +4576,7 @@ function SortChip({ label, active, dir, onClick }: { label: string; active: bool
         'flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] border transition-colors',
         active
           ? 'border-blue-300 dark:border-blue-700 bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300'
-          : 'border-slate-200 dark:border-gray-600 hover:bg-slate-100 dark:hover:bg-gray-700 text-slate-600 dark:text-gray-300'
+          : 'border-[var(--border)] dark:border-[var(--border-strong)] hover:bg-[var(--surface-3)] dark:hover:bg-[var(--surface-2)] text-[var(--text-soft)] dark:text-[var(--text-soft)]'
       )}
     >
       <Icon className="w-3 h-3" />
