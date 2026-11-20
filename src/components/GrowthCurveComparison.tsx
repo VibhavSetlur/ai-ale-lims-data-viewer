@@ -9,6 +9,9 @@ import ViewInfo from './ViewInfo';
 import Notice, { ViewerLoading } from './ViewerNotice';
 import { fetchData } from '@/lib/dataSource';
 import type { FigureSpec } from '@/lib/figureSpec';
+import ChartTooltip, { Crosshair } from './viewers/ChartTooltip';
+import ProgressBar from './viewers/ProgressBar';
+import { useSlowLoad } from './viewers/useSlowLoad';
 
 function cn(...inputs: ClassValue[]) { return twMerge(clsx(inputs)); }
 
@@ -91,7 +94,7 @@ function genotypeSortRank(label: string): number {
 
 type SortKey = 'experiment' | 'dna' | 'replicate' | 'transfer';
 type ViewMode = 'overlay' | 'facet';
-type HoverTip = { x: number; y: number; text: string; flipX: boolean; flipY: boolean };
+type HoverTip = { x: number; y: number; text: string; flipX: boolean; flipY: boolean; sx?: number; sy?: number };
 type Series = { sample: MutationSample; points: GrowthPoint[]; color: string; label: string; subtitle: string };
 
 const SORT_LEVELS: readonly { key: SortKey; label: string }[] = [
@@ -334,6 +337,8 @@ export default function GrowthCurveComparison(props: GrowthCurveComparisonProps)
   const [hoveredSampleId, setHoveredSampleId] = useState<string | null>(null);
   const [isolatedSampleIds, setIsolatedSampleIds] = useState<Set<string>>(() => new Set());
   const [tooltip, setTooltip] = useState<HoverTip | null>(null);
+  // Loads longer than 3 s swap the skeleton for a progress bar.
+  const slowLoad = useSlowLoad(!!loading);
   const figureRef = useRef<HTMLDivElement>(null);
 
   // Map selected seq_sample ids -> Robotic_OD lineage ids (sample_name).
@@ -505,6 +510,8 @@ export default function GrowthCurveComparison(props: GrowthCurveComparisonProps)
       y,
       flipX: x > figRect.width - 240,
       flipY: y < 80,
+      sx: best.sx,
+      sy: best.sy,
       text: `${best.series.label}\n${best.series.subtitle}\nt ${fmtNumber(best.point.t, 2)} · OD ${fmtNumber(best.point.od, 3)}`,
     });
   };
@@ -815,7 +822,9 @@ export default function GrowthCurveComparison(props: GrowthCurveComparisonProps)
     );
   }
 
-  if (loading) return <ViewerLoading label="Loading growth curves…" />;
+  if (loading) return slowLoad
+    ? <div className="p-3"><ProgressBar label="Loading growth curves — taking longer than usual" /></div>
+    : <ViewerLoading label="Loading growth curves…" />;
 
   if (selectedSamples.length === 0) {
     return (
@@ -899,7 +908,7 @@ export default function GrowthCurveComparison(props: GrowthCurveComparisonProps)
                 </div>
               </div>
               {viewMode === 'overlay' ? (
-                <OverlayChart series={series} domains={domains} logScale={logScale} hoveredSampleId={hoveredSampleId} visibleIds={visibleIds} onHover={setHoveredSampleId} onPointerMove={handleNearestPoint} />
+                <OverlayChart series={series} domains={domains} logScale={logScale} hoveredSampleId={hoveredSampleId} visibleIds={visibleIds} onHover={setHoveredSampleId} onPointerMove={handleNearestPoint} crosshair={tooltip && tooltip.sx !== undefined && tooltip.sy !== undefined ? { x: tooltip.sx, y: tooltip.sy } : null} />
               ) : (
                 <FacetGrid series={series} domains={domains} logScale={logScale} hoveredSampleId={hoveredSampleId} visibleIds={visibleIds} onHover={setHoveredSampleId} />
               )}
@@ -990,7 +999,7 @@ function Axis({ domains, logScale, width = WIDTH, height = HEIGHT, pad = PAD, sm
   );
 }
 
-function OverlayChart({ series, domains, logScale, hoveredSampleId, visibleIds, onHover, onPointerMove }: { series: Series[]; domains: { xMin: number; xMax: number; yMin: number; yMax: number; logLo: number }; logScale: boolean; hoveredSampleId: string | null; visibleIds: Set<string>; onHover: (id: string | null) => void; onPointerMove: (event: React.MouseEvent<SVGRectElement>) => void }) {
+function OverlayChart({ series, domains, logScale, hoveredSampleId, visibleIds, onHover, onPointerMove, crosshair }: { series: Series[]; domains: { xMin: number; xMax: number; yMin: number; yMax: number; logLo: number }; logScale: boolean; hoveredSampleId: string | null; visibleIds: Set<string>; onHover: (id: string | null) => void; onPointerMove: (event: React.MouseEvent<SVGRectElement>) => void; crosshair?: { x: number; y: number } | null }) {
   const scales = makeScales(domains, logScale, WIDTH, HEIGHT, PAD);
   return (
     <div className="overflow-x-auto p-3">
@@ -1007,6 +1016,7 @@ function OverlayChart({ series, domains, logScale, hoveredSampleId, visibleIds, 
             </g>
           );
         })}
+        {crosshair && <Crosshair x={crosshair.x} y={crosshair.y} plotWidth={WIDTH} plotHeight={HEIGHT} />}
         <rect x={PAD.l} y={PAD.t} width={scales.innerW} height={scales.innerH} fill="transparent" onMouseMove={onPointerMove} onMouseLeave={() => onHover(null)} />
       </svg>
     </div>
@@ -1059,11 +1069,9 @@ function SampleLegend({ series, isolated, hoveredSampleId, onHover, onToggle }: 
 }
 
 function FloatingTooltip({ tip }: { tip: HoverTip }) {
-  return (
-    <div className="pointer-events-none absolute z-40 rounded bg-[var(--text)]/95 px-2 py-1 font-mono text-[11px] text-[var(--paper-0)] shadow-lg ring-1 ring-[var(--border)]" style={{ left: tip.x, top: tip.y, transform: `translate(${tip.flipX ? 'calc(-100% - 18px)' : '18px'}, ${tip.flipY ? '20px' : 'calc(-100% - 14px)'})`, whiteSpace: 'pre' }}>
-      {tip.text}
-    </div>
-  );
+  // Shared chart-tooltip primitive; identical placement and classes as the
+  // previous inline bubble (ChartTooltip uses the same transform helper).
+  return <ChartTooltip visible x={tip.x} y={tip.y} flipX={tip.flipX} flipY={tip.flipY}>{tip.text}</ChartTooltip>;
 }
 
 /* =====================================================================
@@ -1155,7 +1163,10 @@ interface TransferSeriesViewProps {
 
 function TransferSeriesView(p: TransferSeriesViewProps) {
   const { figureRef, ...view } = p;
-  if (view.loading) return <ViewerLoading label="Loading growth series…" />;
+  const slowLoad = useSlowLoad(view.loading);
+  if (view.loading) return slowLoad
+    ? <div className="p-3"><ProgressBar label="Loading growth series — taking longer than usual" /></div>
+    : <ViewerLoading label="Loading growth series…" />;
 
   if (view.error) return <Notice tone="warn" title="Could not load growth series" text={view.error} onRetry={view.onRetry} />;
   const warn = view.dataset?.warnings?.join(' ');
