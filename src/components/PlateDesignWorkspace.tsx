@@ -5,6 +5,9 @@ import { Download, Grid3X3, RotateCcw, Upload, ChevronRight, ChevronLeft, AlertT
 import { addCondition, addPlate, allWellIds, assignWell, clearPlate, createEmptyDesign, deleteCondition, deletePlate, duplicatePlateLayout, fillPlateWells, filterFactorOptions, MAX_PLATES, MAX_SNAPSHOTS, MAX_STORE_BYTES, migratePlateDesignStore, occupancySummary, parseDesignJson, parsePipelineCsv, PlateCondition, PlateDesign, PlateDesignStore, PlateDesignSuggestionsResponse, ValidationIssue, replicateNumbers, serializeDesignJson, serializePipelineCsv, serializedStoreBytes, updateCondition, updatePlate, validateDesign, WellId } from '../lib/plateDesign';
 import { fetchData } from '../lib/dataSource';
 import ViewerNotice, { ViewerLoading } from './ViewerNotice';
+import ExportFigureMenu from './ExportFigureMenu';
+import Tooltip from './viewers/Tooltip';
+import DetailPopover from './viewers/DetailPopover';
 
 const KEY = 'aiale.plateDesign.store.v1';
 const COLORS = ['#2563eb', '#d97706', '#059669', '#7c3aed', '#dc2626', '#0891b2', '#be185d', '#4d7c0f', '#6b7280', '#9333ea', '#1e40af', '#9a3412', '#166534', '#5b21b6', '#991b1b', '#155e75', '#9d174d', '#365314', '#374151', '#6b21a8', '#0c4a6e', '#78350f', '#14532d', '#581c87'];
@@ -759,6 +762,16 @@ function PlateEditor({
   const reps = replicateNumbers(design);
   const wells = allWellIds();
   const apply = (next: PlateDesign) => replace(next, true);
+  // ADDITIVE (C7): per-well hover tooltip + click detail popover + plate-map
+  // image export. Assignment, keyboard grid nav, and role=gridcell are
+  // unchanged; the popover opens only for pointer clicks (event.detail > 0) so
+  // keyboard Enter/Space never steals focus out of the grid.
+  const [detailWell, setDetailWell] = useState<WellId | null>(null);
+  const mapRef = useRef<HTMLDivElement>(null);
+  const detailAssignment = detailWell ? plate.wells[detailWell] : undefined;
+  const detailConditionIndex = detailAssignment ? design.conditions.findIndex(item => item.id === detailAssignment.conditionId) : -1;
+  const detailCondition = detailConditionIndex >= 0 ? design.conditions[detailConditionIndex] : undefined;
+  const detailRep = detailWell ? reps.get(`${plate.id}:${detailWell}`) : undefined;
 
   const needCondition = () => {
     if (!condition) {
@@ -787,8 +800,8 @@ function PlateEditor({
   };
 
   return (
-    <div className="flex-1 flex flex-col min-h-0" data-viewer-state="source-empty">
-      <div className="flex flex-wrap gap-2">
+    <div className="relative flex-1 flex flex-col min-h-0" data-viewer-state="source-empty">
+      <div className="flex flex-wrap gap-2 items-center">
         <input
           aria-label="Plate name"
           className="lims-input !w-48"
@@ -822,6 +835,14 @@ function PlateEditor({
             <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />Undo
           </button>
         )}
+        <ExportFigureMenu
+          getTarget={() => mapRef.current}
+          title={`Plate map — ${plate.name || 'Unnamed plate'}`}
+          filenameBase={`plate-map-${fileBase(plate.name || 'plate')}`}
+          label="Export map"
+          compact
+          onBeforeExport={() => setDetailWell(null)}
+        />
       </div>
 
       <div className="mt-3 flex flex-wrap gap-2 text-xs">
@@ -837,7 +858,7 @@ function PlateEditor({
       <p className="mt-3 text-xs text-[var(--text-soft)]">The 96-well map scrolls within this region on narrow screens. Arrow keys move focus; Home and End move within a row; Enter and Space assign the active condition.</p>
 
       <div className="mt-2 flex-1 min-h-0 overflow-auto" aria-label={`${plate.name || 'Active'} plate map`} role="region" tabIndex={0}>
-        <div className="grid min-w-[540px] grid-cols-[28px_repeat(12,40px)] gap-1">
+        <div ref={mapRef} className="grid min-w-[540px] grid-cols-[28px_repeat(12,40px)] gap-1">
           <span />
           {Array.from({ length: 12 }, (_, index) => (
             <b key={index} className="text-center text-xs pt-2">{index + 1}</b>
@@ -849,33 +870,61 @@ function PlateEditor({
                 const assignment = plate.wells[well];
                 const index = assignment ? design.conditions.findIndex(item => item.id === assignment.conditionId) : -1;
                 const label = assignment ? `${well}, condition C${index + 1}, replicate ${reps.get(`${plate.id}:${well}`)}` : `${well}, unassigned`;
+                const cond = index >= 0 ? design.conditions[index] : undefined;
+                const tip = assignment && cond
+                  ? `Well ${well} — ${plate.name || 'Unnamed plate'}\nC${index + 1} ${cond.experiment}\n${[cond.strain, cond.media, cond.transformingDNA].filter(v => v.trim()).join(' · ')}\nReplicate R${reps.get(`${plate.id}:${well}`)} · assignment #${assignment.assignmentOrder}`
+                  : `Well ${well} — ${plate.name || 'Unnamed plate'}\nUnassigned — click with a condition selected to assign`;
                 return (
-                  <button
-                    role="gridcell"
-                    aria-label={label}
-                    id={`plate-well-${plate.id}-${well}`}
-                    key={well}
-                    className="h-10 rounded border text-xs font-semibold focus-visible:outline-2 focus-visible:outline-[var(--accent-500)] transition-colors"
-                    style={assignment ? { backgroundColor: conditionColor(design.conditions[index]?.colorIndex ?? 0), color: 'white', borderColor: 'transparent' } : { borderColor: 'var(--border)' }}
-                    onClick={() => needCondition() && apply(assignWell(design, plate.id, well, condition!.id))}
-                    onKeyDown={event => onKey(event, well)}
-                    tabIndex={0}
-                  >
-                    {assignment ? (
-                      <>
-                        C{index + 1}<br />
-                        R{reps.get(`${plate.id}:${well}`)}
-                      </>
-                    ) : (
-                      well
-                    )}
-                  </button>
+                  <Tooltip key={well} className="h-10 w-full" content={tip}>
+                    <button
+                      role="gridcell"
+                      aria-label={label}
+                      id={`plate-well-${plate.id}-${well}`}
+                      className="h-full w-full rounded border text-xs font-semibold focus-visible:outline-2 focus-visible:outline-[var(--accent-500)] transition-colors"
+                      style={assignment ? { backgroundColor: conditionColor(design.conditions[index]?.colorIndex ?? 0), color: 'white', borderColor: 'transparent' } : { borderColor: 'var(--border)' }}
+                      onClick={event => { if (event.detail > 0) setDetailWell(well); needCondition() && apply(assignWell(design, plate.id, well, condition!.id)); }}
+                      onKeyDown={event => onKey(event, well)}
+                      tabIndex={0}
+                    >
+                      {assignment ? (
+                        <>
+                          C{index + 1}<br />
+                          R{reps.get(`${plate.id}:${well}`)}
+                        </>
+                      ) : (
+                        well
+                      )}
+                    </button>
+                  </Tooltip>
                 );
               })}
             </React.Fragment>
           ))}
         </div>
       </div>
+      <DetailPopover
+        open={detailWell !== null}
+        onClose={() => setDetailWell(null)}
+        title={`Well ${detailWell ?? ''} — ${plate.name || 'Unnamed plate'}`}
+      >
+        {detailAssignment && detailCondition ? (
+          <div className="space-y-2">
+            <div className="flex items-center gap-2">
+              <span className="inline-block h-3 w-3 rounded" style={{ backgroundColor: conditionColor(detailCondition.colorIndex) }} aria-hidden="true" />
+              <span className="font-medium text-[var(--text)]">C{detailConditionIndex + 1} · {detailCondition.experiment}</span>
+            </div>
+            <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+              <dt className="text-[var(--text-faint)]">Strain</dt><dd className="text-[var(--text)]">{detailCondition.strain}</dd>
+              <dt className="text-[var(--text-faint)]">Media</dt><dd className="text-[var(--text)]">{detailCondition.media}</dd>
+              <dt className="text-[var(--text-faint)]">Transforming DNA</dt><dd className="text-[var(--text)]">{detailCondition.transformingDNA}</dd>
+              <dt className="text-[var(--text-faint)]">Replicate</dt><dd className="tabular-nums text-[var(--text)]">R{detailRep}</dd>
+              <dt className="text-[var(--text-faint)]">Assignment order</dt><dd className="tabular-nums text-[var(--text)]">#{detailAssignment.assignmentOrder}</dd>
+            </dl>
+          </div>
+        ) : (
+          <p>Well {detailWell} is unassigned. Pick a condition in the palette, then click this well to assign it.</p>
+        )}
+      </DetailPopover>
     </div>
   );
 }
