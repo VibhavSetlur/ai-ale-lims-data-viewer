@@ -1,16 +1,22 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Loader2 } from 'lucide-react';
+import { AlertTriangle, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Download, Info, Loader2 } from 'lucide-react';
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import { fetchData } from '@/lib/dataSource';
 import Notice, { ViewerLoading } from './ViewerNotice';
+import ExportFigureMenu from './ExportFigureMenu';
+import ChartTooltip from './viewers/ChartTooltip';
+import DetailPopover from './viewers/DetailPopover';
+import ProgressBar from './viewers/ProgressBar';
+import { useSlowLoad } from './viewers/useSlowLoad';
 import {
   OTHER_GROUP_ID,
   dgoaAlignment,
   dgoaComposition,
   type DgoAAlignmentView,
+  type DgoACompositionGroup,
   type DgoAGroupMode,
   type DgoAMeasurement,
   type DgoAVariant,
@@ -62,6 +68,10 @@ function percent(relative: number): string {
   return `${(relative * 100).toFixed(1)}%`;
 }
 
+function csvEscape(value: string): string {
+  return /[",\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
+}
+
 function clipLabel(label: string, max = 22): string {
   return label.length > max ? `${label.slice(0, max - 1)}\u2026` : label;
 }
@@ -80,7 +90,11 @@ export default function DgoAAlleleComparison({ selected, onPickSamples }: DgoAAl
   const [panelOpen, setPanelOpen] = useState(true);
   const [hovered, setHovered] = useState<string | null>(null);
   const [tip, setTip] = useState<{ x: number; y: number; text: string } | null>(null);
+  // The allele group whose details button was clicked; drives the popover.
+  const [detailGroup, setDetailGroup] = useState<DgoACompositionGroup | null>(null);
   const figureRef = useRef<HTMLDivElement | null>(null);
+  // Loads longer than 3 s swap the skeleton for a progress bar.
+  const slowLoad = useSlowLoad(loading);
 
   useEffect(() => {
     let alive = true;
@@ -155,6 +169,24 @@ export default function DgoAAlleleComparison({ selected, onPickSamples }: DgoAAl
     });
   };
 
+  // Additive CSV export of the plotted composition (per sample/allele segment).
+  const exportCsv = () => {
+    const labelById = new Map(composition.groups.map(group => [group.id, group.label]));
+    const rows = ['sample_id,seqorder,allele,count,relative'];
+    for (const sample of composition.samples) {
+      for (const segment of sample.segments) {
+        rows.push([csvEscape(sample.sampleId), csvEscape(sample.seqorder), csvEscape(labelById.get(segment.groupId) ?? segment.groupId), String(segment.count), segment.relative.toFixed(6)].join(','));
+      }
+    }
+    const blob = new Blob([rows.join('\n')], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `dgoa-allele-composition-${mode}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
   const handleSegmentEnter = (event: React.MouseEvent<SVGRectElement>, text: string) => {
     const box = figureRef.current?.getBoundingClientRect();
     if (!box) return;
@@ -188,7 +220,9 @@ export default function DgoAAlleleComparison({ selected, onPickSamples }: DgoAAl
   const ticks = [0, 0.25, 0.5, 0.75, 1];
 
   function renderBody() {
-    if (loading) return <ViewerLoading label="Loading dgoA allele composition…" />;
+    if (loading) return slowLoad
+      ? <div className="p-3"><ProgressBar label="Loading dgoA allele composition — taking longer than usual" /></div>
+      : <ViewerLoading label="Loading dgoA allele composition…" />;
     if (error) return <Notice tone="warn" title="Could not load dgoA allele composition" text={error} onRetry={() => setRetry(value => value + 1)} />;
     if (coverageWarning) return <Notice
       state="source-empty"
@@ -310,14 +344,19 @@ export default function DgoAAlleleComparison({ selected, onPickSamples }: DgoAAl
             })}
           </svg>
           {tip && (
-            <div
-              className="pointer-events-none absolute z-20 max-w-[240px] whitespace-pre-line rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-[11px] shadow-md"
-              style={{ left: tip.x, top: tip.y, transform: 'translate(-50%, -110%)' }}
-              role="status"
-            >
-              {tip.text}
-            </div>
+            <ChartTooltip visible x={tip.x} y={tip.y} transform="translate(-50%, -110%)">{tip.text}</ChartTooltip>
           )}
+          <DetailPopover open={detailGroup !== null} onClose={() => setDetailGroup(null)} title={detailGroup ? detailGroup.label : 'Allele details'}>
+            {detailGroup && (
+              <div className="space-y-1">
+                <div><span className="text-[var(--text-faint)]">Total reads (selected samples): </span>{countFormat.format(detailGroup.total)}</div>
+                <div><span className="text-[var(--text-faint)]">Group mode: </span>{mode === 'aa' ? 'AA sequence' : 'DNA sequence'}</div>
+                {detailGroup.sequences.aa && <div className="break-all"><span className="text-[var(--text-faint)]">AA: </span><span className="font-mono">{detailGroup.sequences.aa}</span></div>}
+                {detailGroup.sequences.dna && <div className="break-all"><span className="text-[var(--text-faint)]">DNA: </span><span className="font-mono">{detailGroup.sequences.dna}</span></div>}
+                <div className="text-[var(--text-faint)]">Click a bar segment to isolate this allele.</div>
+              </div>
+            )}
+          </DetailPopover>
         </div>
 
         <div className="max-h-36 overflow-auto rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3">
@@ -339,17 +378,27 @@ export default function DgoAAlleleComparison({ selected, onPickSamples }: DgoAAl
                 );
               }
               return (
-                <button
-                  key={group.id}
-                  type="button"
-                  className={cn('lims-toggle inline-flex items-center gap-1.5', pressed && 'ring-1 ring-[var(--accent-500)]', isolated.size > 0 && !pressed && 'opacity-45')}
-                  data-on={pressed}
-                  aria-pressed={pressed}
-                  aria-label={`${pressed ? 'Stop isolating' : 'Isolate'} ${group.label}`}
-                  onClick={() => toggleIsolated(group.id)}
-                >
-                  {body}
-                </button>
+                <span key={group.id} className="inline-flex items-center gap-1">
+                  <button
+                    type="button"
+                    className={cn('lims-toggle inline-flex items-center gap-1.5', pressed && 'ring-1 ring-[var(--accent-500)]', isolated.size > 0 && !pressed && 'opacity-45')}
+                    data-on={pressed}
+                    aria-pressed={pressed}
+                    aria-label={`${pressed ? 'Stop isolating' : 'Isolate'} ${group.label}`}
+                    onClick={() => toggleIsolated(group.id)}
+                  >
+                    {body}
+                  </button>
+                  <button
+                    type="button"
+                    className="lims-toolbtn !py-1"
+                    title={`Details for ${group.label}`}
+                    aria-label={`Details for ${group.label}`}
+                    onClick={() => setDetailGroup(group)}
+                  >
+                    <Info className="h-3.5 w-3.5" />
+                  </button>
+                </span>
               );
             })}
             {isolated.size > 0 && (
@@ -526,6 +575,25 @@ export default function DgoAAlleleComparison({ selected, onPickSamples }: DgoAAl
               ))}
             </div>
           </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2" data-figure-omit>
+          <ExportFigureMenu
+            getTarget={() => figureRef.current}
+            title={`AI-ALE dgoA allele composition (${mode === 'aa' ? 'AA' : 'DNA'})`}
+            filenameBase={`dgoa-allele-composition-${mode}`}
+            disabled={loading || !!error || composition.samples.length === 0}
+            compact
+          />
+          <button
+            type="button"
+            onClick={exportCsv}
+            disabled={composition.samples.length === 0}
+            className="lims-btn lims-btn-secondary"
+            title="Export the current allele composition as CSV"
+          >
+            <Download className="h-3.5 w-3.5" /> CSV
+          </button>
         </div>
 
         <details className="rounded-lg border border-[var(--border)] bg-[var(--surface-2)] p-2" data-figure-omit>

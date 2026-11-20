@@ -13,6 +13,8 @@ import type { FigureSpec } from '../lib/figureSpec';
 import ExportFigureMenu from './ExportFigureMenu';
 import ViewInfo from './ViewInfo';
 import Notice, { ViewerLoading } from './ViewerNotice';
+import ChartTooltip from './viewers/ChartTooltip';
+import DetailPopover from './viewers/DetailPopover';
 
 function cn(...inputs: ClassValue[]) { return twMerge(clsx(inputs)); }
 
@@ -263,6 +265,8 @@ export default function LibraryVariantComparison({ samples, selected, loading: s
   // Snapshot of legend state saved during export so figures render un-muted.
   const exportRestore = useRef<{ hovered: string | null; isolated: Set<string> } | null>(null);
   const [tooltip, setTooltip] = useState<HoverTip | null>(null);
+  // The variant whose bar/heatmap cell was clicked; drives the detail popover.
+  const [detailVariant, setDetailVariant] = useState<VariantWithStats | null>(null);
   const [expandedMetadata, setExpandedMetadata] = useState<Set<string>>(() => new Set());
   const figureRef = useRef<HTMLDivElement>(null);
 
@@ -645,6 +649,17 @@ export default function LibraryVariantComparison({ samples, selected, loading: s
           <div className="min-w-0 space-y-3">
             <div ref={figureRef} className="relative min-w-0 overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)] shadow-sm" onMouseLeave={() => { setTooltip(null); setHoveredVariantId(null); }}>
               {tooltip && <FloatingTooltip tip={tooltip} />}
+              <DetailPopover open={detailVariant !== null} onClose={() => setDetailVariant(null)} title={detailVariant ? detailVariant.label : 'Variant details'}>
+                {detailVariant && (
+                  <div className="space-y-1">
+                    <div><span className="text-[var(--text-faint)]">verA: </span>{variantAiA(detailVariant) ? 'AI-generated' : 'not AI-generated'}</div>
+                    <div><span className="text-[var(--text-faint)]">verB: </span>{variantAiB(detailVariant) ? 'AI-generated' : 'not AI-generated'}</div>
+                    {Object.entries(detailVariant.metadata ?? {}).map(([key, value]) => (
+                      <div key={key} className="break-all"><span className="text-[var(--text-faint)]">{key}: </span>{metadataText(value)}</div>
+                    ))}
+                  </div>
+                )}
+              </DetailPopover>
               <div className="border-b border-[var(--border)] bg-[var(--surface-2)] px-3 py-2">
                 <div className="flex flex-wrap items-center gap-2 text-[12px] text-[var(--text-soft)]">
                   <span className="font-semibold text-[var(--text)]">{mode === 'bars' ? 'Vertical stacked bars' : 'Variant heatmap'}</span>
@@ -654,8 +669,8 @@ export default function LibraryVariantComparison({ samples, selected, loading: s
                   {anyAi && <span className="lims-pill lims-pill-ai">AI badge marks the specific verA or verB partner</span>}
                 </div>
               </div>
-              {mode === 'bars' && <BarsChart variants={visibleVariants} samples={selectedSamples} colors={colors} metric={effectiveMetric} maxValue={maxValue} valueFor={valueFor} hoveredVariantId={hoveredVariantId} activeVariantIds={activeVariantIds} onHoverVariant={setHoveredVariantId} onTip={setTipFromPointer} columnBands={columnBands} showGroupedHeaders={showGroupedHeaders} />}
-              {mode === 'heatmap' && <HeatmapChart variants={visibleVariants} samples={selectedSamples} colors={colors} metric={effectiveMetric} maxValue={maxValue} valueFor={valueFor} hoveredVariantId={hoveredVariantId} activeVariantIds={activeVariantIds} onHoverVariant={setHoveredVariantId} onTip={setTipFromPointer} showValues={showHeatmapValues} columnBands={columnBands} showGroupedHeaders={showGroupedHeaders} />}
+              {mode === 'bars' && <BarsChart variants={visibleVariants} samples={selectedSamples} colors={colors} metric={effectiveMetric} maxValue={maxValue} valueFor={valueFor} hoveredVariantId={hoveredVariantId} activeVariantIds={activeVariantIds} onHoverVariant={setHoveredVariantId} onTip={setTipFromPointer} onSelectVariant={setDetailVariant} columnBands={columnBands} showGroupedHeaders={showGroupedHeaders} />}
+              {mode === 'heatmap' && <HeatmapChart variants={visibleVariants} samples={selectedSamples} colors={colors} metric={effectiveMetric} maxValue={maxValue} valueFor={valueFor} hoveredVariantId={hoveredVariantId} activeVariantIds={activeVariantIds} onHoverVariant={setHoveredVariantId} onTip={setTipFromPointer} onSelectVariant={setDetailVariant} showValues={showHeatmapValues} columnBands={columnBands} showGroupedHeaders={showGroupedHeaders} />}
             </div>
             {mode === 'bars' && <VariantLegend variants={visibleVariants} colors={colors} isolated={isolatedVariantIds} hoveredVariantId={hoveredVariantId} onHover={setHoveredVariantId} onToggle={toggleIsolated} />}
           </div>
@@ -765,11 +780,12 @@ interface ChartProps {
   activeVariantIds: Set<string>;
   onHoverVariant: (variantId: string | null) => void;
   onTip: (event: React.MouseEvent<HTMLElement | SVGElement>, text: string) => void;
+  onSelectVariant: (variant: VariantWithStats) => void;
   columnBands: ColumnBand[];
   showGroupedHeaders: boolean;
 }
 
-function BarsChart({ variants, samples, colors, metric, maxValue, valueFor, hoveredVariantId, activeVariantIds, onHoverVariant, onTip, columnBands, showGroupedHeaders }: ChartProps) {
+function BarsChart({ variants, samples, colors, metric, maxValue, valueFor, hoveredVariantId, activeVariantIds, onHoverVariant, onTip, onSelectVariant, columnBands, showGroupedHeaders }: ChartProps) {
   const chartHeight = 390;
   // One source of truth for the SVG width: pure function of sample count and column
   // width, no Math.max(720,...) floor. The outer overflow-x-auto handles scrolling.
@@ -863,7 +879,7 @@ function BarsChart({ variants, samples, colors, metric, maxValue, valueFor, hove
                 const color = colors.get(variant.variantId) ?? colorForCandidate(variant.label);
                 const dim = isDimmed(variant.variantId, hoveredVariantId, activeVariantIds);
                 return (
-                  <rect key={variant.variantId} x={x} y={yCursor} width={barW} height={h} rx={h > 4 ? 1.5 : 0} fill={color} opacity={dim ? 0.18 : 1} stroke="rgba(15,23,42,0.18)" strokeWidth={h > 6 ? 0.4 : 0} onMouseEnter={event => { onHoverVariant(variant.variantId); onTip(event, `${variant.label}\n${sampleLabel(sample)}\n${fmtValue(displayValue, metric)}\nverA: ${variantAiA(variant) ? 'AI-generated' : 'not AI-generated'}\nverB: ${variantAiB(variant) ? 'AI-generated' : 'not AI-generated'}`); }} />
+                  <rect key={variant.variantId} x={x} y={yCursor} width={barW} height={h} rx={h > 4 ? 1.5 : 0} fill={color} opacity={dim ? 0.18 : 1} stroke="rgba(15,23,42,0.18)" strokeWidth={h > 6 ? 0.4 : 0} className="cursor-pointer" onClick={() => onSelectVariant(variant)} onMouseEnter={event => { onHoverVariant(variant.variantId); onTip(event, `${variant.label}\n${sampleLabel(sample)}\n${fmtValue(displayValue, metric)}\nverA: ${variantAiA(variant) ? 'AI-generated' : 'not AI-generated'}\nverB: ${variantAiB(variant) ? 'AI-generated' : 'not AI-generated'}`); }} />
                 );
               })}
               <text x={slotX + BAR_COL_W / 2} y={baseY + 18} textAnchor="end" transform={`rotate(-42 ${slotX + BAR_COL_W / 2} ${baseY + 18})`} fontSize="10" fill="var(--text-soft)">{sampleLabel(sample)}</text>
@@ -875,7 +891,7 @@ function BarsChart({ variants, samples, colors, metric, maxValue, valueFor, hove
   );
 }
 
-function HeatmapChart({ variants, samples, colors, metric, maxValue, valueFor, hoveredVariantId, onHoverVariant, onTip, showValues, columnBands, showGroupedHeaders }: ChartProps & { showValues: boolean }) {
+function HeatmapChart({ variants, samples, colors, metric, maxValue, valueFor, hoveredVariantId, onHoverVariant, onTip, onSelectVariant, showValues, columnBands, showGroupedHeaders }: ChartProps & { showValues: boolean }) {
   const bandRows = showGroupedHeaders ? columnBands : [];
   const headerTop = bandRows.length * HEATMAP_BAND_H;
   return (
@@ -918,7 +934,7 @@ function HeatmapChart({ variants, samples, colors, metric, maxValue, valueFor, h
                   const alpha = value > 0 ? Math.max(0.12, Math.min(1, value / maxValue)) : 0.04;
                   const textColor = alpha > 0.58 ? textColorFor(color) : 'var(--text)';
                   return (
-                    <td key={sample.id} className="p-0 text-center" onMouseEnter={event => { onHoverVariant(variant.variantId); onTip(event, `${variant.label}\n${sampleLabel(sample)}\n${fmtValue(value, metric)}\nverA: ${variantAiA(variant) ? 'AI-generated' : 'not AI-generated'}\nverB: ${variantAiB(variant) ? 'AI-generated' : 'not AI-generated'}`); }}>
+                    <td key={sample.id} className="p-0 text-center cursor-pointer" onClick={() => onSelectVariant(variant)} onMouseEnter={event => { onHoverVariant(variant.variantId); onTip(event, `${variant.label}\n${sampleLabel(sample)}\n${fmtValue(value, metric)}\nverA: ${variantAiA(variant) ? 'AI-generated' : 'not AI-generated'}\nverB: ${variantAiB(variant) ? 'AI-generated' : 'not AI-generated'}`); }}>
                       {/* Solid, fully color-filled chip (matches Barcode Charts tiles): color + intensity applied to the whole cell, no bordered box. */}
                       <div className="flex h-7 w-[34px] items-center justify-center overflow-hidden rounded-sm text-[9px] font-semibold tabular-nums" title={`${variant.label}\n${sampleLabel(sample)}\n${fmtValue(value, metric)}`} style={{ backgroundColor: value > 0 ? color : 'transparent', opacity: value > 0 ? alpha : 1, color: textColor, boxShadow: value > 0 ? 'none' : 'inset 0 0 0 1px rgba(148,163,184,0.2)' }}>
                         <span>{showValues ? fmtValue(value, metric) : ''}</span>
@@ -1180,9 +1196,6 @@ function MetadataPair({ k, v, onCopy }: { k: string; v: string; onCopy: (value: 
 }
 
 function FloatingTooltip({ tip }: { tip: HoverTip }) {
-  return (
-    <div className="pointer-events-none absolute z-40 rounded bg-[var(--text)]/95 px-2 py-1 font-mono text-[11px] text-[var(--paper-0)] shadow-lg ring-1 ring-[var(--border)]" style={{ left: tip.x, top: tip.y, transform: `translate(${tip.flipX ? 'calc(-100% - 18px)' : '18px'}, ${tip.flipY ? '20px' : 'calc(-100% - 14px)'})`, whiteSpace: 'pre' }}>
-      {tip.text}
-    </div>
-  );
+  // Shared chart-tooltip primitive; identical placement/classes as before.
+  return <ChartTooltip visible x={tip.x} y={tip.y} flipX={tip.flipX} flipY={tip.flipY}>{tip.text}</ChartTooltip>;
 }

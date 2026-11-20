@@ -43,6 +43,7 @@ export default function ChartTooltip({
   y,
   flipX = false,
   flipY = false,
+  transform,
   children,
 }: {
   visible: boolean;
@@ -50,13 +51,15 @@ export default function ChartTooltip({
   y: number;
   flipX?: boolean;
   flipY?: boolean;
+  /** Placement override; defaults to the edge-aware tooltipTransform. */
+  transform?: string;
   children: React.ReactNode;
 }) {
   if (!visible) return null;
   return (
     <div
       className="pointer-events-none absolute z-40 rounded bg-[var(--text)]/95 px-2 py-1 font-mono text-[11px] text-[var(--paper-0)] shadow-lg ring-1 ring-[var(--border)]"
-      style={{ left: x, top: y, transform: tooltipTransform(flipX, flipY), whiteSpace: 'pre' }}
+      style={{ left: x, top: y, transform: transform ?? tooltipTransform(flipX, flipY), whiteSpace: 'pre' }}
       role="status"
     >
       {children}
