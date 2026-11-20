@@ -8,6 +8,7 @@ import ViewerNotice, { ViewerLoading } from './ViewerNotice';
 import ExportFigureMenu from './ExportFigureMenu';
 import Tooltip from './viewers/Tooltip';
 import DetailPopover from './viewers/DetailPopover';
+import { useDebouncedValue } from './viewers/useDebouncedValue';
 
 const KEY = 'aiale.plateDesign.store.v1';
 const COLORS = ['#2563eb', '#d97706', '#059669', '#7c3aed', '#dc2626', '#0891b2', '#be185d', '#4d7c0f', '#6b7280', '#9333ea', '#1e40af', '#9a3412', '#166534', '#5b21b6', '#991b1b', '#155e75', '#9d174d', '#365314', '#374151', '#6b21a8', '#0c4a6e', '#78350f', '#14532d', '#581c87'];
@@ -31,6 +32,8 @@ export default function PlateDesignWorkspace() {
   const [suggestions, setSuggestions] = useState<PlateDesignSuggestionsResponse | null>(null);
   const [suggestionFailed, setSuggestionFailed] = useState(false);
   const [plateFilter, setPlateFilter] = useState('');
+  // Debounced (C8): the navigator re-filters per pause, not per keystroke.
+  const debouncedPlateFilter = useDebouncedValue(plateFilter, 250);
   const [reviewPage, setReviewPage] = useState(0);
   const input = useRef<HTMLInputElement>(null);
 
@@ -226,7 +229,7 @@ export default function PlateDesignWorkspace() {
                 <input className="lims-input" aria-label="Filter plates" placeholder="Filter plates" value={plateFilter} onChange={e => setPlateFilter(e.target.value)} />
                 <div className="max-h-48 space-y-1 overflow-auto" role="listbox" aria-label="Plates">
                   {design.plates
-                    .filter(item => item.name.toLowerCase().includes(plateFilter.toLowerCase()))
+                    .filter(item => item.name.toLowerCase().includes(debouncedPlateFilter.toLowerCase()))
                     .map((item, index) => (
                       <button
                         key={item.id}
@@ -677,7 +680,9 @@ function Assignment({
   undoAction: () => void;
   notice: (value: Notice) => void;
 }) {
-  const filtered = design.plates.filter(item => item.name.toLowerCase().includes(filter.toLowerCase()));
+  // Debounced (C8): filter the plate list per pause, not per keystroke.
+  const debouncedFilter = useDebouncedValue(filter, 250);
+  const filtered = design.plates.filter(item => item.name.toLowerCase().includes(debouncedFilter.toLowerCase()));
   return (
     <div className="mt-4 grid gap-4 xl:grid-cols-[250px_minmax(0,1fr)]">
       <aside className="space-y-2">
