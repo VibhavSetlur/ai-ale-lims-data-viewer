@@ -11,6 +11,7 @@ import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import { IS_STATIC } from '../lib/dataSource';
 import ViewerNotice from './ViewerNotice';
+import Tooltip from './viewers/Tooltip';
 
 function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -101,6 +102,52 @@ function operatorSymbol(op: string): string {
     case 'between': return 'BETWEEN';
     default: return op;
   }
+}
+
+// Phase 2.6 (E26 §5/P6): cell hover tooltip on TRUNCATED cells only, showing the
+// full value. The native title attribute is intentionally removed here so the
+// Tooltip is the single hover affordance (no double tooltip). Truncation is
+// measured on the td (which carries `truncate`); non-truncated cells render
+// exactly as before with no wrapper.
+function DataCell({ col, val, searchActive, globalSearch }: { col: ColumnSchema; val: unknown; searchActive: boolean; globalSearch: string }) {
+  const ref = useRef<HTMLTableCellElement>(null);
+  const [truncated, setTruncated] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const check = () => setTruncated(el.scrollWidth > el.clientWidth + 1);
+    check();
+    const ro = new ResizeObserver(check);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [val, col.name]);
+  const text = val === null || val === undefined ? '' : String(val);
+  // Identifier-like string columns render in monospace so
+  // IDs (breseq_..., TFMN1.fba.1.T1.P, sample keys) align and
+  // read as codes rather than prose.
+  const isIdCol = /(^|_)(id|ids|sample|seqsample|seqorder|registry|refgenome|barcode|well|strain|plasmid|construct|primer|accession|key|name)s?$/i.test(col.name)
+    || /^(seqsample|seqorder|breseq)/i.test(col.name);
+  const mono = isIdCol && typeof val === 'string' && val !== '';
+  const inner = val === null || val === undefined ? (
+    <span className="text-[var(--text-faint)] italic text-[11.5px]">null</span>
+  ) : typeof val === 'boolean' ? (
+    <span className={cn("px-1.5 py-0.5 rounded-[3px] text-[11px] font-semibold uppercase tracking-wider",
+      val ? "bg-[var(--data-grow-bg)] text-[var(--data-grow)]"
+          : "bg-rose-100 dark:bg-rose-900/50 text-rose-700 dark:text-rose-300")}>
+      {val ? 'True' : 'False'}
+    </span>
+  ) : typeof val === 'number' ? (
+    <span className="font-mono text-[13px] text-[var(--text-soft)] tabular-nums">{val}</span>
+  ) : searchActive ? (
+    <span className={cn("text-[13px]", mono && "font-mono text-[12px] text-[var(--text-soft)]")}>{highlightText(String(val), globalSearch)}</span>
+  ) : (
+    <span className={cn("text-[13px]", mono && "font-mono text-[12px] text-[var(--text-soft)]")}>{String(val)}</span>
+  );
+  return (
+    <td ref={ref} className="lims-tcell px-3 py-1.5 max-w-[350px] truncate transition-colors">
+      {truncated && text ? <Tooltip content={text}><span>{inner}</span></Tooltip> : inner}
+    </td>
+  );
 }
 
 function highlightText(text: string, query: string): React.ReactNode {
@@ -490,6 +537,24 @@ export default function DataTable({ tableName }: DataTableProps) {
     const next = detailIndex + delta;
     if (next >= 0 && next < data.length) setDetailRow(data[next]);
   };
+
+  // Focus management for the row detail drawer (P6): on open, remember the
+  // triggering element and move focus into the dialog panel; on close
+  // (Esc, backdrop, Close button, table switch) restore focus to it.
+  const drawerRef = useRef<HTMLDivElement>(null);
+  const drawerTriggerRef = useRef<HTMLElement | null>(null);
+  const drawerOpenRef = useRef(false);
+  useEffect(() => {
+    const open = detailRow !== null;
+    if (open && !drawerOpenRef.current) {
+      drawerTriggerRef.current = document.activeElement as HTMLElement | null;
+      drawerRef.current?.focus({ preventScroll: true });
+    } else if (!open && drawerOpenRef.current) {
+      drawerTriggerRef.current?.focus?.({ preventScroll: true });
+      drawerTriggerRef.current = null;
+    }
+    drawerOpenRef.current = open;
+  }, [detailRow]);
 
   useEffect(() => {
     if (!detailRow) return;
@@ -977,15 +1042,17 @@ export default function DataTable({ tableName }: DataTableProps) {
                   </th>
                 );
               })}
+              <th scope="col" className="p-0 w-10"><span className="sr-only">Row details</span></th>
             </tr>
           </thead>
           <tbody className="divide-y divide-[var(--border)] transition-colors">
             {loading && data.length === 0 ? (
               Array.from({ length: 8 }, (_, row) => <tr key={row} aria-hidden="true">
                 {(visibleCols.length ? visibleCols : [{ name: 'loading' }]).map(col => <td key={col.name} className="px-3 py-3"><div className="h-3 w-24 max-w-full rounded bg-[var(--surface-3)] motion-safe:animate-pulse" /></td>)}
+                <td className="px-3 py-3" />
               </tr>)
             ) : data.length === 0 ? (
-              <tr><td colSpan={visibleCols.length || 1} className="h-48 text-center text-[var(--text-soft)] align-middle">
+              <tr><td colSpan={visibleCols.length + 1} className="h-48 text-center text-[var(--text-soft)] align-middle">
                 <p role="status" className="text-sm">{activeFilters.length > 0 || globalSearch ? 'No records match the current filters.' : 'No records are available in this table.'}</p>
                 {(activeFilters.length > 0 || globalSearch) && (
                   <button onClick={clearAllFilters} className="lims-btn lims-btn-secondary mt-3">Clear filters</button>
@@ -1000,37 +1067,20 @@ export default function DataTable({ tableName }: DataTableProps) {
                   )}
                   onClick={() => setDetailRow(row)}
                 >
-                  {visibleCols.map((col) => {
-                    const val = row[col.name];
-                    // Identifier-like string columns render in monospace so
-                    // IDs (breseq_..., TFMN1.fba.1.T1.P, sample keys) align and
-                    // read as codes rather than prose.
-                    const isIdCol = /(^|_)(id|ids|sample|seqsample|seqorder|registry|refgenome|barcode|well|strain|plasmid|construct|primer|accession|key|name)s?$/i.test(col.name)
-                      || /^(seqsample|seqorder|breseq)/i.test(col.name);
-                    const mono = isIdCol && typeof val === 'string' && val !== '';
-                    return (
-                      <td key={col.name}
-                        className="lims-tcell px-3 py-1.5 max-w-[350px] truncate transition-colors"
-                        title={val === null || val === undefined ? '' : String(val)}
-                      >
-                        {val === null || val === undefined ? (
-                          <span className="text-[var(--text-faint)] italic text-[11.5px]">null</span>
-                        ) : typeof val === 'boolean' ? (
-                          <span className={cn("px-1.5 py-0.5 rounded-[3px] text-[11px] font-semibold uppercase tracking-wider",
-                            val ? "bg-[var(--data-grow-bg)] text-[var(--data-grow)]"
-                                : "bg-rose-100 dark:bg-rose-900/50 text-rose-700 dark:text-rose-300")}>
-                            {val ? 'True' : 'False'}
-                          </span>
-                        ) : typeof val === 'number' ? (
-                          <span className="font-mono text-[13px] text-[var(--text-soft)] tabular-nums">{val}</span>
-                        ) : searchActive ? (
-                          <span className={cn("text-[13px]", mono && "font-mono text-[12px] text-[var(--text-soft)]")}>{highlightText(String(val), globalSearch)}</span>
-                        ) : (
-                          <span className={cn("text-[13px]", mono && "font-mono text-[12px] text-[var(--text-soft)]")}>{String(val)}</span>
-                        )}
-                      </td>
-                    );
-                  })}
+                  {visibleCols.map((col) => (
+                    <DataCell key={col.name} col={col} val={row[col.name]} searchActive={searchActive} globalSearch={globalSearch} />
+                  ))}
+                  <td className="lims-tcell px-2 py-1.5 text-right align-middle">
+                    <button
+                      type="button"
+                      aria-label="Show row details"
+                      title="Show row details"
+                      onClick={(e) => { e.stopPropagation(); setDetailRow(row); }}
+                      className="p-1 rounded text-[var(--text-faint)] hover:bg-[var(--surface-3)] hover:text-[var(--accent-600)]"
+                    >
+                      <Info className="w-3.5 h-3.5" />
+                    </button>
+                  </td>
                 </tr>
               ))
             )}
@@ -1043,7 +1093,12 @@ export default function DataTable({ tableName }: DataTableProps) {
         <div className="fixed inset-0 z-40 flex justify-end" onClick={() => setDetailRow(null)}>
           <div className="absolute inset-0 bg-slate-900/30 dark:bg-black/40 backdrop-blur-[1px]" />
           <div
-            className="lims-drawer relative w-[480px] max-w-full h-full flex flex-col"
+            ref={drawerRef}
+            role="dialog"
+            aria-modal="false"
+            aria-label={`${tableName} — row details`}
+            tabIndex={-1}
+            className="lims-drawer relative w-[480px] max-w-full h-full flex flex-col outline-none"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between px-4 py-2.5 border-b border-[var(--border)] bg-[var(--surface-2)]">
