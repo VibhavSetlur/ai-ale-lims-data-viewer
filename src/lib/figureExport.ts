@@ -14,7 +14,9 @@
 //
 // All exporters are best-effort and never throw into the UI.
 
-export type FigureExportFormat = 'png' | 'svg' | 'html';
+import { svgTextToPdfBlob, type FigurePdfOptions } from './figureSpec';
+
+export type FigureExportFormat = 'png' | 'svg' | 'html' | 'pdf';
 
 const FONT_SANS = 'Inter, system-ui, -apple-system, Segoe UI, Arial, sans-serif';
 const FONT_MONO = 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
@@ -527,8 +529,12 @@ export async function exportFigure(
   format: FigureExportFormat,
   title: string,
   filenameBase: string,
+  scale = 3,
 ): Promise<FigureExportFormat | null> {
   if (!target) return null;
+  if (format === 'pdf') {
+    return (await exportFigurePdf(target, title, filenameBase, { dpi: Math.round(scale * 96), pageMm: 183 })) ? 'pdf' : null;
+  }
   if (format === 'svg') {
     const svg = resolveSvg(target);
     if (svg) return exportSvgFigure(svg, title, filenameBase) ? 'svg' : null;
@@ -555,7 +561,7 @@ export async function exportFigure(
   }
   // PNG
   const svg = resolveSvg(target);
-  if (svg && await svgToPng(svg, title, filenameBase)) return 'png';
+  if (svg && await svgToPng(svg, title, filenameBase, scale)) return 'png';
   if (target instanceof HTMLElement) {
     // Multi-panel figure: rasterize a composed single SVG of all panels (crisp,
     // reliable) before touching the fragile foreignObject HTML path.
@@ -565,12 +571,51 @@ export async function exportFigure(
       const m = text.match(/<svg[^>]*width="(\d+)"[^>]*height="(\d+)"/);
       const w = m ? parseInt(m[1]) : 1000;
       const h = m ? parseInt(m[2]) : 700;
-      if (await rasterize(text, w, h, 3, `${safeFilePart(filenameBase)}-${timestamp()}.png`)) return 'png';
+      if (await rasterize(text, w, h, scale, `${safeFilePart(filenameBase)}-${timestamp()}.png`)) return 'png';
     }
-    if (await htmlElementToPng(target, title, filenameBase)) return 'png';
+    if (await htmlElementToPng(target, title, filenameBase, scale)) return 'png';
     return exportElementHtml(target, title, filenameBase) ? 'html' : null;
   }
   return null;
+}
+
+// Phase 2.6 (E26 §4/P5): paper-ready PDF for the DOM-fallback path (views without
+// a FigureSpec). Rasterizes the same self-contained SVG the PNG path builds at
+// the requested dpi and embeds it in a one-page PDF. Returns false when
+// CompressionStream is unavailable so the caller can fall back to printFigure.
+export async function exportFigurePdf(
+  target: HTMLElement | SVGSVGElement | null,
+  title: string,
+  filenameBase: string,
+  opts: FigurePdfOptions,
+): Promise<boolean> {
+  if (!target) return false;
+  try {
+    let svgText: string | null = null;
+    let w = 1000;
+    let h = 700;
+    const svg = resolveSvg(target);
+    if (svg) {
+      svgText = buildStandaloneSvg(svg, { title, caption: `AI-ALE LIMS viewer · ${nowUtc()}` });
+    } else if (target instanceof HTMLElement) {
+      const panels = collectPanelSvgs(target);
+      if (panels.length > 1) {
+        svgText = buildComposedSvgFromPanels(target, panels, { title, caption: `AI-ALE LIMS viewer · ${nowUtc()}` });
+      } else {
+        svgText = htmlElementToSvgString(target, title);
+      }
+    }
+    if (!svgText) return false;
+    const m = svgText.match(/<svg[^>]*width="(\d+)"[^>]*height="(\d+)"/);
+    if (m) { w = parseInt(m[1]); h = parseInt(m[2]); }
+    const blob = await svgTextToPdfBlob(svgText, w, h, opts);
+    if (!blob) return false;
+    downloadBlob(`${safeFilePart(filenameBase)}-${timestamp()}.pdf`, blob);
+    return true;
+  } catch (e) {
+    console.warn('figure PDF export failed', e);
+    return false;
+  }
 }
 
 export async function exportBestFigure(

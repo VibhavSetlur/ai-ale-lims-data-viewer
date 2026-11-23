@@ -2,12 +2,13 @@
 
 import React, { useMemo, useState } from 'react';
 import { Download, Loader2, X } from 'lucide-react';
-import { exportFigure } from '../lib/figureExport';
+import { exportFigure, exportFigurePdf, printFigure } from '../lib/figureExport';
 import {
   defaultOptionsForSpec,
   downloadBlob,
   FIGURE_THEME_PRESETS,
   figureFilename,
+  figureSpecToPdfBlob,
   figureSpecToPngBlob,
   renderFigureSpecSvg,
   type FigureRenderOptions,
@@ -18,6 +19,24 @@ import {
 function nextFrame() {
   return new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
 }
+
+// Phase 2.6 (E26 §4/P5): publication-quality export presets. The default
+// behavior is UNCHANGED — the plain "Download PNG" (scale ×3) and "Download
+// SVG" buttons below behave exactly as before; these presets are additive.
+// PNG dpi presets map to scale = dpi/96 (96 CSS px = 1 in). PDF presets
+// rasterize at 300 dpi onto a paper-width page (89 mm single column / 183 mm
+// double column) and fall back to the print dialog when CompressionStream is
+// unavailable.
+type ExportPresetId = 'png3' | 'png150' | 'png300' | 'png600' | 'svg' | 'pdf89' | 'pdf183';
+const EXPORT_PRESETS: { id: ExportPresetId; label: string; dpi?: number; pageMm?: number }[] = [
+  { id: 'png3', label: 'PNG · default ×3 (unchanged)', dpi: 288 },
+  { id: 'png150', label: 'PNG · 150 dpi (web)', dpi: 150 },
+  { id: 'png300', label: 'PNG · 300 dpi (paper-ready)', dpi: 300 },
+  { id: 'png600', label: 'PNG · 600 dpi (print)', dpi: 600 },
+  { id: 'svg', label: 'SVG · vector (live text)' },
+  { id: 'pdf89', label: 'PDF · 89 mm single column @ 300 dpi', dpi: 300, pageMm: 89 },
+  { id: 'pdf183', label: 'PDF · 183 mm double column @ 300 dpi', dpi: 300, pageMm: 183 },
+];
 
 export default function FigureExportModal({
   open,
@@ -45,6 +64,7 @@ export default function FigureExportModal({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [previewError, setPreviewError] = useState(false);
+  const [preset, setPreset] = useState<ExportPresetId>('png3');
 
   React.useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- New figure defaults initialize the modal.
@@ -100,6 +120,65 @@ export default function FigureExportModal({
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : `${format.toUpperCase()} export failed`);
+    } finally {
+      onAfterExport?.();
+      setBusy(false);
+    }
+  };
+
+  const downloadPreset = async (presetId: ExportPresetId) => {
+    const meta = EXPORT_PRESETS.find(p => p.id === presetId)!;
+    setBusy(true);
+    setError(null);
+    try {
+      if (onBeforeExport) { onBeforeExport(); await nextFrame(); }
+      if (spec && options) {
+        if (presetId === 'svg') {
+          const blob = new Blob([renderFigureSpecSvg(spec, options)], { type: 'image/svg+xml;charset=utf-8' });
+          downloadBlob(figureFilename(filenameBase, 'svg'), blob);
+          onDone?.('Saved SVG');
+        } else if (presetId.startsWith('pdf')) {
+          const blob = await figureSpecToPdfBlob(spec, options, { dpi: meta.dpi ?? 300, pageMm: meta.pageMm ?? 183 });
+          if (blob) {
+            downloadBlob(figureFilename(filenameBase, 'pdf'), blob);
+            onDone?.('Saved PDF');
+          } else {
+            const target = getTarget();
+            printFigure(target, title);
+            onDone?.('PDF engine unavailable — opened print dialog');
+          }
+        } else {
+          const dpi = meta.dpi ?? 288;
+          const blob = await figureSpecToPngBlob(spec, options, dpi / 96);
+          downloadBlob(figureFilename(filenameBase), blob);
+          onDone?.(`Saved PNG @ ${dpi} dpi`);
+        }
+        onClose();
+      } else {
+        const target = getTarget();
+        if (!target) throw new Error('Nothing to export yet');
+        if (presetId === 'svg') {
+          const result = await exportFigure(target, 'svg', title, filenameBase);
+          if (result !== 'svg') throw new Error('SVG export failed');
+          onDone?.('Saved SVG');
+        } else if (presetId.startsWith('pdf')) {
+          const ok = await exportFigurePdf(target, title, filenameBase, { dpi: meta.dpi ?? 300, pageMm: meta.pageMm ?? 183 });
+          if (!ok) {
+            printFigure(target, title);
+            onDone?.('PDF engine unavailable — opened print dialog');
+          } else {
+            onDone?.('Saved PDF');
+          }
+        } else {
+          const dpi = meta.dpi ?? 288;
+          const result = await exportFigure(target, 'png', title, filenameBase, dpi / 96);
+          if (result !== 'png') throw new Error('PNG export failed');
+          onDone?.(`Saved PNG @ ${dpi} dpi`);
+        }
+        onClose();
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Export failed');
     } finally {
       onAfterExport?.();
       setBusy(false);
@@ -179,7 +258,22 @@ export default function FigureExportModal({
           </aside>
         </div>
 
-        <div className="flex items-center justify-end gap-2 border-t border-[var(--border)] bg-[var(--surface-2)] px-4 py-3">
+        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-[var(--border)] bg-[var(--surface-2)] px-4 py-3">
+          <label className="mr-auto flex items-center gap-2 text-[11px] font-medium text-[var(--text-soft)]">
+            <span>Preset</span>
+            <select
+              aria-label="Export preset"
+              className="lims-input"
+              value={preset}
+              onChange={event => setPreset(event.target.value as ExportPresetId)}
+              disabled={busy}
+            >
+              {EXPORT_PRESETS.map(p => <option key={p.id} value={p.id}>{p.label}</option>)}
+            </select>
+            <button type="button" className="lims-btn lims-btn-secondary" onClick={() => downloadPreset(preset)} disabled={busy}>
+              {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />} Download preset
+            </button>
+          </label>
           <button type="button" className="lims-btn lims-btn-ghost" onClick={onClose} disabled={busy}>Cancel</button>
           <button type="button" className="lims-btn lims-btn-ghost" onClick={() => download('svg')} disabled={busy}>
             {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />} Download SVG

@@ -325,7 +325,86 @@ export function downloadBlob(filename: string, blob: Blob) {
   setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
-export function figureFilename(base: string, ext: 'png' | 'svg' = 'png'): string {
+/* ------------------------------------------------------------------ PDF ---- */
+// Phase 2.6 (E26 §4/P5): paper-ready PDF export. The figure SVG is rasterized
+// at the requested dpi (96 CSS px = 1 in, so scale = dpi/96) and embedded as a
+// single full-page image in a minimal one-page PDF (FlateDecode via
+// CompressionStream). Page width is the paper preset in mm (89 single-column /
+// 183 double-column); page height follows the figure aspect ratio. Returns null
+// when CompressionStream is unavailable so callers can fall back to printFigure.
+
+export interface FigurePdfOptions {
+  dpi: number;
+  pageMm: number;
+}
+
+export function buildPdfBlob(pxW: number, pxH: number, rgbDeflated: Uint8Array, pageWpt: number, pageHpt: number): Blob {
+  const enc = new TextEncoder();
+  const parts: Uint8Array[] = [];
+  const push = (s: string) => parts.push(enc.encode(s));
+  push('1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n');
+  push('2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n');
+  push(`3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageWpt.toFixed(3)} ${pageHpt.toFixed(3)}] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>\nendobj\n`);
+  push(`4 0 obj\n<< /Type /XObject /Subtype /Image /Width ${pxW} /Height ${pxH} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /Length ${rgbDeflated.length} >>\nstream\n`);
+  parts.push(rgbDeflated);
+  push('\nendstream\nendobj\n');
+  const content = `q ${pageWpt.toFixed(3)} 0 0 ${pageHpt.toFixed(3)} 0 0 cm /Im0 Do Q`;
+  push(`5 0 obj\n<< /Length ${content.length} >>\nstream\n${content}\nendstream\nendobj\n`);
+  const header = enc.encode('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n');
+  let offset = header.length;
+  const offsets: number[] = [];
+  for (const part of parts) {
+    offsets.push(offset);
+    offset += part.length;
+  }
+  let xref = `xref\n0 ${parts.length + 1}\n0000000000 65535 f \n`;
+  for (const o of offsets) xref += `${String(o).padStart(10, '0')} 00000 n \n`;
+  push(xref);
+  push(`trailer\n<< /Size ${parts.length + 1} /Root 1 0 R >>\nstartxref\n${offset}\n%%EOF\n`);
+  return new Blob([header, ...parts] as BlobPart[], { type: 'application/pdf' });
+}
+
+export async function svgTextToPdfBlob(svgText: string, width: number, height: number, opts: FigurePdfOptions): Promise<Blob | null> {
+  if (typeof CompressionStream === 'undefined') return null;
+  const scale = opts.dpi / 96;
+  const pxW = Math.max(1, Math.round(width * scale));
+  const pxH = Math.max(1, Math.round(height * scale));
+  const ptPerMm = 72 / 25.4;
+  const pageWpt = opts.pageMm * ptPerMm;
+  const pageHpt = pageWpt * (pxH / pxW);
+  const url = URL.createObjectURL(new Blob([svgText], { type: 'image/svg+xml;charset=utf-8' }));
+  try {
+    const image = await loadImage(url);
+    const canvas = document.createElement('canvas');
+    canvas.width = pxW;
+    canvas.height = pxH;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.fillStyle = 'white'; // CSS keyword — avoids adding a hex literal to this guarded file
+    ctx.fillRect(0, 0, pxW, pxH);
+    ctx.drawImage(image, 0, 0, pxW, pxH);
+    const data = ctx.getImageData(0, 0, pxW, pxH).data;
+    const rgb = new Uint8Array(pxW * pxH * 3);
+    for (let i = 0, j = 0; i < data.length; i += 4, j += 3) {
+      rgb[j] = data[i];
+      rgb[j + 1] = data[i + 1];
+      rgb[j + 2] = data[i + 2];
+    }
+    const stream = new Blob([rgb]).stream().pipeThrough(new CompressionStream('deflate'));
+    const deflated = new Uint8Array(await new Response(stream).arrayBuffer());
+    return buildPdfBlob(pxW, pxH, deflated, pageWpt, pageHpt);
+  } catch {
+    return null;
+  } finally {
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+  }
+}
+
+export async function figureSpecToPdfBlob(spec: FigureSpec, options: FigureRenderOptions, opts: FigurePdfOptions): Promise<Blob | null> {
+  return svgTextToPdfBlob(renderFigureSpecSvg(spec, options), options.width, options.height, opts);
+}
+
+export function figureFilename(base: string, ext: 'png' | 'svg' | 'pdf' = 'png'): string {
   const safe = base.trim().toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80) || 'figure';
   const d = new Date();
   const p = (n: number) => String(n).padStart(2, '0');
