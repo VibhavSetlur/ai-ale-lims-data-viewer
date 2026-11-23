@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { runQuery, getDbType } from '@/lib/db';
 import { deriveReplicate } from '@/lib/mutationSample';
+import { cachedJsonResponse } from '../_shared/payloadCache';
 
 export interface MutationSample {
   id: string;
@@ -636,7 +637,18 @@ const COPY_NUMBERS_SQL = `
 
 /* ---------- Route ---------- */
 
+// Phase 2.6 (E26/P0): viewer payload cache. The body is produced by the exact
+// same code below (produceMutations) and only its serialized bytes are cached,
+// keyed by route + full query string, invalidated by sqlite file stat
+// (path+mtimeMs+size), with ETag/304 revalidation. Response contract is
+// byte-identical (sha256 parity per commit). NOTE: `?limit=` is intentionally
+// NOT honored — the historical route ignores it and honoring it would change
+// the payload (contract fact, E26 §2).
 export async function GET(req: NextRequest) {
+  return cachedJsonResponse('mutations', req, () => produceMutations(req));
+}
+
+async function produceMutations(req: NextRequest) {
   const warnings: string[] = [];
   const url = new URL(req.url);
   const experimentFilter = url.searchParams.get('experiment')?.trim() || null;
