@@ -1,6 +1,7 @@
-import { NextResponse } from 'next/server';
+import { NextResponse, type NextRequest } from 'next/server';
 import { runQuery } from '@/lib/db';
 import type { PlateDesignSuggestionsResponse } from '@/lib/plateDesign';
+import { cachedJsonResponse } from '../../_shared/payloadCache';
 
 type FactorRow = { experiment: string | null; media: string | null; strain: string | null; transformingDNA: string | null; sampleName: string | null };
 
@@ -20,7 +21,13 @@ const values = (items: (string | null)[]) => [...new Set(items.map(normalize).fi
 const hasTable = async (name: string) => (await runQuery<{ present: number }>("SELECT 1 AS present FROM sqlite_master WHERE type='table' AND name=?", [name])).length > 0;
 
 /** Read-only suggestions from the sequencing population plus registered sample and experiment populations. */
-export async function GET() {
+// Phase 2.6 (E26/P1): cached viewer payload — unchanged producer below,
+// byte-identical contract (sha256 parity per commit).
+export async function GET(req: NextRequest) {
+  return cachedJsonResponse('plate-design/factors', req, () => producePlateFactors());
+}
+
+async function producePlateFactors() {
   try {
     const sequencingRows = await runQuery<FactorRow>(`
       SELECT DISTINCT

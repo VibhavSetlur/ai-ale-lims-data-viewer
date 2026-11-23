@@ -1,5 +1,6 @@
-import { NextResponse } from 'next/server';
+import { NextResponse, type NextRequest } from 'next/server';
 import { getDbType, getTableSchema, runQuery } from '@/lib/db';
+import { cachedJsonResponse } from '../_shared/payloadCache';
 
 export interface LibraryVariant {
   variantId: string;
@@ -139,7 +140,13 @@ async function loadMetadata(warnings: string[]): Promise<Map<string, MetadataRow
   return metadata;
 }
 
-export async function GET() {
+// Phase 2.6 (E26/P1): cached viewer payload — unchanged producer below,
+// byte-identical contract (sha256 parity per commit).
+export async function GET(req: NextRequest) {
+  return cachedJsonResponse('library-variants', req, () => produceLibraryVariants());
+}
+
+async function produceLibraryVariants() {
   const warnings: string[] = [];
   try {
     if (!(await tableExists('verAB_barcodes'))) {

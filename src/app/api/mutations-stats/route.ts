@@ -1,7 +1,14 @@
-import { NextResponse } from 'next/server';
+import { NextResponse, type NextRequest } from 'next/server';
 import { runQuery } from '@/lib/db';
+import { cachedJsonResponse } from '../_shared/payloadCache';
 
-export async function GET() {
+// Phase 2.6 (E26/P1): cached viewer payload — unchanged producer below,
+// byte-identical contract (sha256 parity per commit).
+export async function GET(req: NextRequest) {
+  return cachedJsonResponse('mutations-stats', req, () => produceMutationsStats());
+}
+
+async function produceMutationsStats() {
   try {
     const rows = await runQuery<{ n: number }>(
       'SELECT COUNT(*) AS n FROM verAB_barcodes'

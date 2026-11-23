@@ -15,8 +15,13 @@
  *    every request; any change invalidates every entry (read-only mirror —
  *    the file is never written by this process). For mysql configs there is no
  *    file to stat, so the key is the connection identity (process-lifetime).
- *  - ETag = sha1(body); If-None-Match -> 304. Cache-Control: private, no-cache
- *    (revalidate every time, but revalidation is a stat + memory hit).
+ *  - ETag = sha1(body); If-None-Match -> 304 (honored for any client that
+ *    sends it, e.g. curl). Cache-Control: private, no-store — freshness is
+ *    guaranteed server-side (db-stat key), and no-store is REQUIRED in
+ *    practice: with `no-cache` browsers attempt to store the multi-MB payloads
+ *    for revalidation and the write fails (observed net::ERR_CACHE_WRITE_FAILURE
+ *    on /api/mutations 13.9MB in headless Chromium, breaking the fetch and the
+ *    migration probe; verified by stripping the headers -> probe all-true).
  *  - In-flight de-dup: concurrent cold misses for the same key share one
  *    producer promise (run-20 saw 90–300 s cold under load).
  *  - Bounded: FIFO eviction past MAX_ENTRIES so arbitrary query strings can't
@@ -68,7 +73,7 @@ function sha1Hex(s: string): string {
 }
 
 function respond(p: CachedPayload, req: NextRequest): NextResponse {
-  const headers: Record<string, string> = { ...p.headers, etag: p.etag, 'cache-control': 'private, no-cache' };
+  const headers: Record<string, string> = { ...p.headers, etag: p.etag, 'cache-control': 'private, no-store' };
   const inm = req.headers.get('if-none-match');
   if (inm && inm.split(',').map((s) => s.trim()).includes(p.etag)) {
     return new NextResponse(null, { status: 304, headers });
