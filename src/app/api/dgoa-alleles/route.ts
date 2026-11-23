@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { getDbType, getTableSchema, runQuery } from '@/lib/db';
-import { cachedJsonResponse } from '../_shared/payloadCache';
+import { cachedViewerPayload } from '../_shared/payloadCache';
 
 const q = (name: string) => getDbType() === 'mysql' ? `\`${name.replace(/`/g, '``')}\`` : `"${name.replace(/"/g, '""')}"`;
 async function tableExists(name: string) {
@@ -15,7 +15,7 @@ async function tableExists(name: string) {
 // Phase 2.6 (E26/P1): cached viewer payload — unchanged producer below,
 // byte-identical contract (sha256 parity per commit).
 export async function GET(req: NextRequest) {
-  return cachedJsonResponse('dgoa-alleles', req, () => produceDgoaAlleles());
+  return cachedViewerPayload('dgoa-alleles', req, () => produceDgoaAlleles());
 }
 
 async function produceDgoaAlleles() {

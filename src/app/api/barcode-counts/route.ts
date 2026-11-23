@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { runQuery, getDbType } from '@/lib/db';
 import { MOCK_BARCODES, type MockBarcodeChart } from '@/lib/mockBarcodes';
-import { cachedJsonResponse } from '../_shared/payloadCache';
+import { cachedViewerPayload } from '../_shared/payloadCache';
 
 export type BarcodeChart = MockBarcodeChart;
 
@@ -280,7 +280,7 @@ function summarize(charts: BarcodeChart[]): Pick<BarcodeDataset, 'libraries'|'we
 // Phase 2.6 (E26/P1): cached viewer payload — unchanged producer below,
 // byte-identical contract (sha256 parity per commit).
 export async function GET(req: NextRequest) {
-  return cachedJsonResponse('barcode-counts', req, () => produceBarcodeCounts());
+  return cachedViewerPayload('barcode-counts', req, () => produceBarcodeCounts());
 }
 
 async function produceBarcodeCounts() {

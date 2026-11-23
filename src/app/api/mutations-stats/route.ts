@@ -1,11 +1,11 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { runQuery } from '@/lib/db';
-import { cachedJsonResponse } from '../_shared/payloadCache';
+import { cachedViewerPayload } from '../_shared/payloadCache';
 
 // Phase 2.6 (E26/P1): cached viewer payload — unchanged producer below,
 // byte-identical contract (sha256 parity per commit).
 export async function GET(req: NextRequest) {
-  return cachedJsonResponse('mutations-stats', req, () => produceMutationsStats());
+  return cachedViewerPayload('mutations-stats', req, () => produceMutationsStats());
 }
 
 async function produceMutationsStats() {

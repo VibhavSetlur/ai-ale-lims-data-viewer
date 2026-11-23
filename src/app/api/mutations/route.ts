@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { runQuery, getDbType } from '@/lib/db';
 import { deriveReplicate } from '@/lib/mutationSample';
-import { cachedJsonResponse } from '../_shared/payloadCache';
+import { cachedViewerPayload } from '../_shared/payloadCache';
 
 export interface MutationSample {
   id: string;
@@ -645,7 +645,7 @@ const COPY_NUMBERS_SQL = `
 // NOT honored — the historical route ignores it and honoring it would change
 // the payload (contract fact, E26 §2).
 export async function GET(req: NextRequest) {
-  return cachedJsonResponse('mutations', req, () => produceMutations(req));
+  return cachedViewerPayload('mutations', req, () => produceMutations(req));
 }
 
 async function produceMutations(req: NextRequest) {

@@ -33,7 +33,7 @@ import { createHash } from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { NextResponse, type NextRequest } from 'next/server';
-import { getDbConfig } from '@/lib/db';
+import { getDbConfig } from '../../../lib/db';
 
 interface CachedPayload {
   status: number;
@@ -50,6 +50,16 @@ interface MemorySlot {
 const memory = new Map<string, MemorySlot>();
 const MAX_ENTRIES = 128;
 
+/** Freshness key for an explicit sqlite path: path + mtimeMs + size. */
+export function dbKeyForPath(sqlitePath: string): string {
+  try {
+    const st = fs.statSync(sqlitePath);
+    return `sqlite:${sqlitePath}:${st.mtimeMs}:${st.size}`;
+  } catch {
+    return `sqlite:${sqlitePath}:missing`;
+  }
+}
+
 /** Identity of the current database, cheap to compute per request. */
 function currentDbKey(): string {
   try {
@@ -57,12 +67,7 @@ function currentDbKey(): string {
     if (cfg.type !== 'sqlite') {
       return `mysql:${cfg.mysqlHost}:${cfg.mysqlPort}:${cfg.mysqlDatabase}`;
     }
-    try {
-      const st = fs.statSync(cfg.sqlitePath);
-      return `sqlite:${cfg.sqlitePath}:${st.mtimeMs}:${st.size}`;
-    } catch {
-      return `sqlite:${cfg.sqlitePath}:missing`;
-    }
+    return dbKeyForPath(cfg.sqlitePath);
   } catch {
     return 'unknown';
   }
@@ -254,3 +259,6 @@ export async function cachedViewerPayload(
   }
   return respond(await value, req);
 }
+
+/** Test hooks (not used by routes). */
+export const __test__ = { dbKeyForPath, currentDbKey, diskDir, diskKey, readDisk, DISK_ENABLED: () => DISK_ENABLED };
