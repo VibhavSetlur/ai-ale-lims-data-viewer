@@ -1384,11 +1384,21 @@ function SampleSelectionPanel({
           </thead>
           <tbody>
             {loading && (
-              <tr><td colSpan={hasBarcodes ? 12 : 11}>
-                {slowLoad
-                  ? <div className="p-3"><ProgressBar label="Loading mutation samples — taking longer than usual" /></div>
-                  : <ViewerLoading label="Loading mutation samples…" />}
-              </td></tr>
+              slowLoad ? (
+                <tr><td colSpan={hasBarcodes ? 12 : 11}>
+                  <div className="p-3"><ProgressBar label="Loading mutation samples — taking longer than usual" /></div>
+                </td></tr>
+              ) : (
+                // Skeleton rows mirror DataTable.tsx:1049-1053 so the table keeps its
+                // shape while loading instead of collapsing to one spinner cell.
+                Array.from({ length: 8 }, (_, row) => (
+                  <tr key={row} aria-hidden="true">
+                    {Array.from({ length: hasBarcodes ? 12 : 11 }, (_, col) => (
+                      <td key={col} className="px-2 py-2.5"><div className="h-3 w-24 max-w-full rounded bg-[var(--surface-3)] motion-safe:animate-pulse" /></td>
+                    ))}
+                  </tr>
+                ))
+              )
             )}
             {!loading && filtered.length === 0 && (
               <tr><td colSpan={hasBarcodes ? 12 : 11}>
