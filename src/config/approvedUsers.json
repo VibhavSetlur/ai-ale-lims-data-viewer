@@ -1,0 +1,4 @@
+{
+  "note": "KBase usernames allowed the full viewer mode; edit before release. Matching is case-insensitive and whitespace-trimmed. Client-side view gate only — not a security boundary (see kind/README.md §3, ADR-0010/ADR-0024).",
+  "users": []
+}

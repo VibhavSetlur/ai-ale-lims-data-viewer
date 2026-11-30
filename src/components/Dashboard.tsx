@@ -6,6 +6,7 @@ import { fetchData, IS_STATIC, BASE_PATH } from '../lib/dataSource';
 import { DEPLOYMENT_CHANNELS, type BuildInfo, type DeploymentChannel } from '../lib/buildInfo';
 import { releaseNotes } from '../lib/releaseNotes';
 import { PROJECT_TITLE, migrateActiveView, restoreActiveView, navigationSections, type ActiveView, type MutationTab } from '../lib/navigation';
+import { APPROVED_USERS, detectKbaseUser, viewerModeFor, type KbaseIdentity } from '../lib/kbaseAuth';
 import {
   Database, Search, Sun, Moon, Table2,
   Server, HardDrive, RefreshCw, AlertCircle,
@@ -132,6 +133,22 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
   const changesRef = useRef<HTMLDivElement>(null);
   const [manifestInfo, setManifestInfo] = useState<ManifestInfo | null>(null);
   const [manifestError, setManifestError] = useState(false);
+  // KBase identity (client-side, fail-closed): header badge + viewer mode only in
+  // this increment — no tab or feature is gated or removed. Mode lives in React
+  // state only; persistence (additive lims:ui:viewerMode) is deferred until the
+  // key-enum probe stays all-true. The probe targets kbase.us, not our API, so it
+  // also runs in IS_STATIC (the KIND deployment); on non-KBase origins CORS fails
+  // -> null -> public badge, no breakage.
+  const [kbaseIdentity, setKbaseIdentity] = useState<KbaseIdentity | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    detectKbaseUser().then(id => {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- Async identity probe result.
+      if (!cancelled) setKbaseIdentity(id);
+    });
+    return () => { cancelled = true; };
+  }, []);
+  const viewerMode = viewerModeFor(kbaseIdentity, APPROVED_USERS);
   const channelInfo = DEPLOYMENT_CHANNELS[buildInfo.channel];
   const displayChannel = channelInfo.label;
   const manifestUrl = useMemo(() => `${BASE_PATH}/data/manifest.json`, []);
@@ -425,6 +442,19 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
         </div>
 
         <div className="flex items-center gap-2 flex-shrink-0">
+          {/* KBase identity badge — fail-closed; view state only, nothing is gated on it yet */}
+          <span
+            role="status"
+            aria-live="polite"
+            className="lims-toolbtn cursor-default"
+            title={kbaseIdentity
+              ? `KBase user ${kbaseIdentity.user} — ${viewerMode === 'full' ? 'on the approved list: full view' : 'not on the approved list: public view'}`
+              : 'Not signed in to KBase — public view'}
+          >
+            {kbaseIdentity
+              ? `Signed in as ${kbaseIdentity.user} · ${viewerMode === 'full' ? 'full view' : 'public view'}`
+              : 'Public view'}
+          </span>
           {/* System status cluster — quiet, right-aligned metadata */}
           <div className="hidden md:flex items-center gap-1.5 mr-1">
             <div className="relative" ref={dbSwitcherRef}>
