@@ -714,7 +714,7 @@ export default function MutationExplorer({ initialTab, showInternalTabs = true }
               labeled control back to sample selection from any analysis sub-tab
               (E32 §1 replace behavior). Panels also keep their own Pick samples. */}
           {!showInternalTabs && tab !== 'samples' && (
-            <button onClick={() => setTab('samples')} className="lims-btn lims-btn-ghost" title="Back to sample selection" data-tour="back-to-samples">
+            <button onClick={() => setTab('samples')} className="lims-btn lims-btn-ghost" title="Back to sample selection" aria-label="Back to Sample Selection" data-tour="back-to-samples">
               <FlaskConical className="w-3.5 h-3.5" /> Sample Selection
             </button>
           )}
