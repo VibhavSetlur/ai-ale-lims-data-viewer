@@ -642,7 +642,7 @@ export default function DataTable({ tableName }: DataTableProps) {
             </button>
 
             {showFilterPopup && (
-              <div id="table-filters" role="region" aria-label="Column Filters" className="lims-popover fixed left-3 top-24 w-[560px] max-w-[calc(100vw-24px)] max-h-[calc(100vh-108px)] overflow-y-auto z-50 p-3 transition-colors">
+              <div id="table-filters" role="region" aria-label="Column Filters" className="lims-popover fixed inset-x-3 top-24 sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-1 w-[560px] max-w-[calc(100vw-24px)] max-h-[calc(100vh-108px)] sm:max-h-[calc(100vh-150px)] overflow-y-auto z-50 p-3 transition-colors">
                 <div className="flex items-center justify-between mb-3">
                   <h3 className="text-sm font-semibold text-[var(--text)] flex items-center gap-1.5">
                     <Filter className="w-4 h-4 text-[var(--accent-600)]" />
@@ -858,7 +858,7 @@ export default function DataTable({ tableName }: DataTableProps) {
             </button>
 
             {showColSettings && (
-              <div id="table-columns" role="region" aria-label="Column visibility" className="lims-popover fixed inset-x-3 top-24 sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-1 w-auto sm:w-72 max-w-[calc(100vw-24px)] z-50 transition-colors flex flex-col max-h-[420px]">
+              <div id="table-columns" role="region" aria-label="Column visibility" className="lims-popover fixed inset-x-3 top-24 sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-1 w-auto sm:w-72 max-w-[calc(100vw-24px)] z-50 transition-colors flex flex-col max-h-[min(420px,calc(100vh-120px))]">
                 <div className="p-2 border-b border-[var(--border)]">
                   <div className="relative mb-2">
                     <Search className="w-3.5 h-3.5 absolute left-2 top-1/2 -translate-y-1/2 text-[var(--text-faint)]" />

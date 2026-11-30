@@ -20,6 +20,7 @@ import ChartTooltip from './viewers/ChartTooltip';
 import { useDebouncedValue } from './viewers/useDebouncedValue';
 import { useSlowLoad } from './viewers/useSlowLoad';
 import Collapsible from './viewers/Collapsible';
+import { useModalDialog } from './viewers/useModalDialog';
 import type { FigureSpec } from '../lib/figureSpec';
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
@@ -2745,11 +2746,9 @@ function GrowthCurveModal({
   const growthSvgRef = useRef<SVGSVGElement | null>(null);
 
   // Close on Esc.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  // Esc-to-close + focus-into-dialog on open + focus-restore on close
+  // (DetailPopover contract) via the shared hook; modals mount on open.
+  useModalDialog(true, onClose);
 
   const data = sample.growth_curve;
   const hasCurve = !!(data && data.length >= 2);
@@ -3453,11 +3452,9 @@ function CompareGroupDetailModal({
   onRemoveGroup: () => void;
   onOpenGrowth: (s: MutationSample) => void;
 }) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  // Esc-to-close + focus-into-dialog on open + focus-restore on close
+  // (DetailPopover contract) via the shared hook; modals mount on open.
+  useModalDialog(true, onClose);
   const summary = useMemo(() => buildFacetSummary(group.rows, mutations), [group.rows, mutations]);
   const selectedCount = group.rows.reduce((acc, s) => acc + (selected.has(s.id) ? 1 : 0), 0);
   return (
@@ -3516,11 +3513,9 @@ function DonorDnaDetailModal({
   onCompare: () => void;
   onOpenGrowth: (s: MutationSample) => void;
 }) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  // Esc-to-close + focus-into-dialog on open + focus-restore on close
+  // (DetailPopover contract) via the shared hook; modals mount on open.
+  useModalDialog(true, onClose);
   const rows = useMemo(() => sortSamples(samples.filter(s => s.donor_dna === donorDna)), [samples, donorDna]);
   const summary = useMemo(() => buildFacetSummary(rows, mutations), [rows, mutations]);
   const growthMetrics = useMemo(() => rows.map(s => computeGrowthMetrics(s.growth_curve)).filter(m => m.maxOD !== null), [rows]);
@@ -3578,11 +3573,9 @@ function StrainDetailModal({
   onCompare: () => void;
   onOpenGrowth: (s: MutationSample) => void;
 }) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  // Esc-to-close + focus-into-dialog on open + focus-restore on close
+  // (DetailPopover contract) via the shared hook; modals mount on open.
+  useModalDialog(true, onClose);
   const rows = useMemo(() => sortSamples(samples.filter(s => s.strain === strain)), [samples, strain]);
   const summary = useMemo(() => buildFacetSummary(rows, mutations), [rows, mutations]);
   const growthMetrics = useMemo(() => rows.map(s => computeGrowthMetrics(s.growth_curve)).filter(m => m.maxOD !== null), [rows]);
@@ -3658,11 +3651,9 @@ function SampleDetailModal({
   onOpenGrowth: (s: MutationSample) => void;
 }) {
   // Close on Esc.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  // Esc-to-close + focus-into-dialog on open + focus-restore on close
+  // (DetailPopover contract) via the shared hook; modals mount on open.
+  useModalDialog(true, onClose);
 
   const data = sample.growth_curve;
   const hasCurve = !!(data && data.length >= 2);
@@ -4265,11 +4256,9 @@ function MutationDetailModal({
   const snpType = mutation.snp_type ?? mutation.type;
 
   // Close on Esc. Listener is added once per open modal; cheap and responsive.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  // Esc-to-close + focus-into-dialog on open + focus-restore on close
+  // (DetailPopover contract) via the shared hook; modals mount on open.
+  useModalDialog(true, onClose);
 
   const [showAllFields, setShowAllFields] = useState(false);
 
