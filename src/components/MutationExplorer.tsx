@@ -710,6 +710,14 @@ export default function MutationExplorer({ initialTab, showInternalTabs = true }
               })}
             </select>
           </label>
+          {/* Dashboard mode hides the internal tab bar, so this is the clearly
+              labeled control back to sample selection from any analysis sub-tab
+              (E32 §1 replace behavior). Panels also keep their own Pick samples. */}
+          {!showInternalTabs && tab !== 'samples' && (
+            <button onClick={() => setTab('samples')} className="lims-btn lims-btn-ghost" title="Back to sample selection" data-tour="back-to-samples">
+              <FlaskConical className="w-3.5 h-3.5" /> Sample Selection
+            </button>
+          )}
           {tab === 'samples' && selected.size > 0 && (
             <button onClick={() => setTab('compare')} className="lims-btn lims-btn-primary" title="Compare the selected samples">
               Compare {selected.size} →
@@ -804,8 +812,12 @@ export default function MutationExplorer({ initialTab, showInternalTabs = true }
         ) : null}
         {loading && <ViewerLoading label="Loading mutation dataset…" />}
         {/* Keep tabs mounted so their state (filters, scroll, selection)
-            persists when the user flips between them. Hidden via CSS only. */}
-        <div className={cn('flex-1 min-h-0 flex flex-col', !loading && (tab === 'samples' || (!showInternalTabs && tab !== 'libraryVariants' && tab !== 'dgoaAlleles')) ? '' : 'hidden')}>
+            persists when the user flips between them. Hidden via CSS only.
+            Replace behavior (E32 §1): exactly ONE panel is visible at a time —
+            the samples panel only renders on the samples tab, so compare /
+            growth / copy-number / verAB / dgoA replace it instead of stacking
+            below it (the old static-dev behavior users liked). */}
+        <div className={cn('flex-1 min-h-0 flex flex-col', !loading && tab === 'samples' ? '' : 'hidden')}>
           <SampleSelectionPanel
             samples={data?.samples ?? []}
             mutations={data?.mutations ?? []}
