@@ -19,6 +19,7 @@ import ProgressBar from './viewers/ProgressBar';
 import ChartTooltip from './viewers/ChartTooltip';
 import { useDebouncedValue } from './viewers/useDebouncedValue';
 import { useSlowLoad } from './viewers/useSlowLoad';
+import Collapsible from './viewers/Collapsible';
 import type { FigureSpec } from '../lib/figureSpec';
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
@@ -761,7 +762,21 @@ export default function MutationExplorer({ initialTab, showInternalTabs = true }
       )}
 
       {error && <Notice tone="warn" title="Could not load mutation dataset." text={`${error} Pulled from the Mutations table in the configured LIMS database. Check that SQLITE_PATH / MYSQL_URL points at the mirror containing the breseq calls.`} onRetry={() => load(experiment, registry)} />}
-      {!loading && !error && (data?.warnings?.length ?? 0) > 0 && <Notice state="partial" title="Mutation dataset coverage notes" text={`${data!.warnings!.join(' ')} Unavailable measurements do not indicate biological absence.`} />}
+      {/* Coverage notes collapse to a one-line summary + count chip by default so
+          the sample list keeps priority; expanding reveals the full notice (content
+          preserved, never removed — m0001). Component state only, no storage write. */}
+      {!loading && !error && (data?.warnings?.length ?? 0) > 0 && (
+        <Collapsible
+          id="coverage-notes"
+          className="mx-3 mt-1"
+          buttonClassName="!py-0.5 !px-1.5 !text-[10.5px]"
+          label="Mutation dataset coverage notes"
+          count={data!.warnings!.length}
+          summary={`${data!.warnings!.length} note${data!.warnings!.length === 1 ? '' : 's'} about partial coverage — unavailable measurements do not indicate biological absence.`}
+        >
+          <Notice state="partial" title="Mutation dataset coverage notes" text={`${data!.warnings!.join(' ')} Unavailable measurements do not indicate biological absence.`} />
+        </Collapsible>
+      )}
 
       {/* Dataset notes only render when toggled; they never steal table space. */}
       {!error && showNotes && data?.warnings && data.warnings.length > 0 && (
@@ -1301,7 +1316,7 @@ function SampleSelectionPanel({
 
       {/* Chip filter rows */}
       {showFilters && (
-        <div className="max-h-48 overflow-y-auto overscroll-contain px-3 py-2 border-b border-[var(--border)] dark:border-[var(--border)] bg-[var(--surface-2)]/60 dark:bg-[var(--surface)]/60 space-y-1.5" id="sample-filters" role="region" tabIndex={0} aria-label="Sample filters">
+        <div className="max-h-32 min-[1280px]:max-h-40 overflow-y-auto overscroll-contain px-3 py-2 border-b border-[var(--border)] dark:border-[var(--border)] bg-[var(--surface-2)]/60 dark:bg-[var(--surface)]/60 space-y-1.5" id="sample-filters" role="region" tabIndex={0} aria-label="Sample filters">
           <ChipRow label="Experiment" options={chipOptions.experiment} active={new Set(filters.chips.experiment)}
                    onToggle={v => toggleChip('experiment', v)} onClear={() => clearChip('experiment')} />
           <ChipRow label="Breseq run" options={chipOptions.breseq_registry_id} active={new Set(filters.chips.breseq_registry_id)}
@@ -1342,7 +1357,7 @@ function SampleSelectionPanel({
       )}
 
       {/* Sample table */}
-      <div className="flex-1 min-h-0 overflow-auto" role="region" aria-label="Sample table — scroll horizontally for all columns" tabIndex={0} aria-busy={loading}>
+      <div className="flex-1 min-h-0 overflow-auto focus:outline-none focus:ring-2 focus:ring-[var(--accent-600)] focus:ring-inset" role="region" aria-label="Sample table — scroll horizontally for all columns" tabIndex={0} aria-busy={loading}>
         <table className="w-full text-[12px] border-collapse">
           <thead className="sticky top-0 z-10 bg-[var(--surface-2)] border-b border-[var(--border)]">
             <tr className="text-left text-[var(--text-soft)]">
