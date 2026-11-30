@@ -1,0 +1,18 @@
+{
+  "type": "app",
+  "id": "aiale-viewer",
+  "contract_version": 1,
+  "title": "AI-ALE LIMS Data Viewer",
+  "description": "Static export of the AI-ALE LIMS data viewer for Acinetobacter baylyi ADP1: project homepage, database tables, and curated viewers (sample selection, mutations / comparative mutations, growth curves, verAB variants, dgoA alleles, copy numbers, plate design).",
+  "icon": "Database",
+  "launch": {
+    "cmd": ["node", "kind/serve-static.mjs", "{port}", "--root-path", "{proxy_path}", "--dir", "out"],
+    "ready_probe": {
+      "path": "/",
+      "timeout_s": 45
+    }
+  },
+  "embed": "iframe",
+  "port_strategy": "allocate",
+  "singleton": true
+}
