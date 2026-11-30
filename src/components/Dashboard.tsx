@@ -532,13 +532,13 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
       <div className="flex flex-1 min-h-0">
         {/* Sidebar */}
         <aside className={cn(
-          "bg-[var(--surface)] border-r border-[var(--border)] flex flex-col shrink-0 overflow-y-auto z-10 transition-all duration-200",
+          "bg-[var(--surface)] border-r border-[var(--border)] flex flex-col shrink-0 overflow-hidden z-10 transition-all duration-200",
           collapsed ? "w-10" : "w-64"
         )}>
           {!collapsed ? (
             <>
               {/* Three-section navigation shell; disabled information destinations are placeholders only. */}
-              <div className="p-2 border-b border-[var(--border)]">
+              <div className="p-2 border-b border-[var(--border)] min-h-0 max-h-[25%] overflow-y-auto shrink">
                 <div className="flex items-center justify-end mb-1.5 px-1">
                   <button onClick={() => setCollapsed(true)} className="lims-btn lims-btn-ghost p-1" title="Collapse sidebar" aria-label="Collapse sidebar">
                     <ChevronLeft className="w-3.5 h-3.5" />
@@ -587,7 +587,7 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
                       )}
                     </div>
                   </div>
-                  <div className="flex-1 overflow-y-auto p-1">
+                  <div className="flex-1 min-h-0 overflow-y-auto p-1">
                     {filteredTables.map((table) => {
                       const isActive = activeTable === table.name;
                       const legacy = isLegacyTable(table.name);
@@ -620,7 +620,7 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
                   </div>
                 </>
               ) : (
-                <div className="flex-1 overflow-y-auto p-2.5" aria-label="Workspace navigation">
+                <div className="flex-1 min-h-0 overflow-y-auto p-2.5" aria-label="Workspace navigation">
                   <div className="sr-only">Choose a workspace above.</div>
                 </div>
               )}
