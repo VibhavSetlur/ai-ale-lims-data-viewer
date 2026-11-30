@@ -295,6 +295,31 @@ body {
   background: var(--accent-50); border-color: var(--accent-400); color: var(--accent-900);
 }
 
+/* ---- Pressed (:active) states — existing ramp vars only, no new hues ---- */
+.lims-btn:active:not(:disabled),
+.lims-toolbtn:active:not(:disabled),
+.lims-toggle:active,
+.lims-tab:active,
+.lims-nav:active { transform: translateY(1px); }
+
+/* primary: press = translateY; bg stays accent-600 in light (accent-700 with
+   on-accent is ~3.4:1 — fails 4.5 text), dark uses accent-500 (darker than the
+   dark hover accent-600; 5.90:1 with on-accent). */
+.lims-btn-primary:active:not(:disabled) { background: var(--accent-600); border-color: var(--accent-600); }
+.dark .lims-btn-primary:active:not(:disabled) { background: var(--accent-500); border-color: var(--accent-500); }
+
+/* surface buttons: active bg one step darker than hover (light: border=paper-4
+   vs hover paper-3; dark: surface-2 vs hover surface-3). On-state keeps its
+   accent bg — only the translateY press applies. Disabled keeps opacity 0.5. */
+.lims-btn-secondary:active:not(:disabled),
+.lims-btn-ghost:active:not(:disabled),
+.lims-toolbtn:active:not(:disabled):not([data-on="true"]),
+.lims-toggle:active:not([data-on="true"]) { background: var(--border); }
+.dark .lims-btn-secondary:active:not(:disabled),
+.dark .lims-btn-ghost:active:not(:disabled),
+.dark .lims-toolbtn:active:not(:disabled):not([data-on="true"]),
+.dark .lims-toggle:active:not([data-on="true"]) { background: var(--surface-2); }
+
 /* ---- Inputs ---- */
 .lims-input {
   width: 100%; font-size: 13px; padding: 0.45rem 0.65rem;
