@@ -11,11 +11,12 @@ import {
   Database, Search, Sun, Moon, Table2,
   Server, HardDrive, RefreshCw, AlertCircle,
   ChevronLeft, ChevronRight, X, Clock, GitBranch,
-  BookOpen, Compass, ScrollText, Bug, ExternalLink, Grid3X3,
+  BookOpen, ScrollText,
 } from 'lucide-react';
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
 import HelpCenter from './HelpCenter';
+import Tutorial, { type TourStep } from './Tutorial';
 import type { GuideAction } from './GuideAssistant';
 
 function cn(...inputs: ClassValue[]) {
@@ -158,6 +159,7 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
   // workspaces and report provenance consistently.
   const [showHelp, setShowHelp] = useState(false);
   const [showGuide, setShowGuide] = useState(false);
+  const [showTour, setShowTour] = useState(false);
   // Guide actions converge on the same canonical destination state as the sidebar.
   const navigate = (a: GuideAction) => {
     if (a.view) setActiveView(migrateActiveView(a.view));
@@ -166,6 +168,47 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
       if (destination) setActiveView(destination.view);
     }
   };
+
+  // Guided tour launched from the Help & Learning panel. Steps spotlight live
+  // data-tour anchors; when a target is not on screen (collapsed sidebar, empty
+  // selection) Tutorial falls back to a centered card, so the tour never dead-ends.
+  const tourSteps: TourStep[] = useMemo(() => [
+    {
+      title: 'Welcome to the AI-ALE LIMS viewer',
+      body: 'This short tour spotlights the real controls — each step highlights a live element you can click, then press Next. Press Esc at any time to exit.',
+      tryIt: 'Press Next, or click anywhere dimmed to explore the app freely and resume later.',
+    },
+    {
+      target: 'nav-mutations',
+      before: () => setActiveView('viewer:samples'),
+      title: 'Project Viewers in the sidebar',
+      body: 'The left sidebar switches workspaces: Sample Selection, Comparative View, Growth Curves, verAB Variants, dgoA Alleles, Copy Numbers, and Plate Design.',
+      look: 'The active view is highlighted with a clay accent bar.',
+    },
+    {
+      target: 'experiment-controls',
+      title: 'Pick an experiment, then filter',
+      body: 'In Sample Selection, choose an experiment and narrow with the metadata chips, then tick the samples you want — every other view acts on exactly that selection.',
+      tryIt: 'Tick one sample checkbox in the table.',
+    },
+    {
+      target: 'stats-strip',
+      title: 'The stats strip',
+      body: 'A quiet strip under the tabs summarizes the current selection — samples, mutations, coverage. Counts are always labeled (for example "12 of 246 samples").',
+    },
+    {
+      target: 'compare-controls',
+      before: () => setActiveView('viewer:compare'),
+      title: 'Compare mutations',
+      body: 'Comparative View lines your selected samples up as columns of one heatmap. Frequency cells use a fixed 0–100% scale; copy-number rows use their own per-row min/max.',
+      tryIt: 'Hover a heatmap cell to read its exact value.',
+    },
+    {
+      target: 'help-guide',
+      title: 'Help & Learning',
+      body: 'One sidebar entry opens everything help-related: searchable docs, the how-do-I Guide, this tour, the changelog, and the issue tracker. Press ? anywhere to reopen it.',
+    },
+  ], []);
 
   // The persisted top-level destination is authoritative, including legacy views.
   // Only sessions without a top-level destination may restore the old plate tab.
@@ -655,26 +698,15 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
                 </div>
               )}
 
-              {/* Help & Learning — always at the bottom of the expanded sidebar */}
+              {/* Help & Learning — one entry at the bottom of the expanded sidebar.
+                  The consolidated panel links onward to the Guide (dynamic builds),
+                  the guided tour, the changelog, and the issue tracker. */}
               <div className="mt-auto p-2 border-t border-[var(--border)]">
                 <h2 className="lims-label mb-1.5 px-1">Help &amp; Learning</h2>
-                {!IS_STATIC && <button onClick={() => setShowGuide(true)} data-tour="help-guide" className="lims-nav mb-0.5" title="Guided how-do-I answers that walk you to the right view">
-                  <Compass className="w-4 h-4 shrink-0 text-[var(--accent-600)]" />
-                  <span className="flex-1 text-left">Guide</span>
-                </button>}
-                <button onClick={() => setShowChangesPanel(true)} className="lims-nav mb-0.5" title="Viewer changelog and data snapshot details">
-                  <ScrollText className="w-4 h-4 shrink-0 text-[var(--accent-600)]" />
-                  <span className="flex-1 text-left">Changelog</span>
-                </button>
-                <button onClick={() => setShowHelp(true)} className="lims-nav" title="Full searchable documentation">
+                <button onClick={() => setShowHelp(true)} data-tour="help-guide" data-active={showHelp} className="lims-nav" title="Docs, how-do-I Guide, guided tour, changelog, and issue tracker — all in one panel (or press ?)">
                   <BookOpen className="w-4 h-4 shrink-0 text-[var(--accent-600)]" />
-                  <span className="flex-1 text-left">Help</span>
+                  <span className="flex-1 text-left">Help &amp; Learning</span>
                 </button>
-                <a href={ISSUES_NEW_URL} target="_blank" rel="noopener noreferrer" className="lims-nav mt-0.5" title="Report a bug or request a feature on GitHub">
-                  <Bug className="w-4 h-4 shrink-0 text-[var(--accent-600)]" />
-                  <span className="flex-1 text-left">Report an issue</span>
-                  <ExternalLink className="w-3 h-3 shrink-0 opacity-50" />
-                </a>
               </div>
             </>
           ) : (
@@ -700,10 +732,7 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
                 );
               })}
               <div className="mt-auto flex flex-col items-center gap-1 pb-2">
-                {!IS_STATIC && <button onClick={() => setShowGuide(true)} className="p-1.5 rounded-md text-[var(--text-faint)] hover:bg-[var(--surface-3)]" title="Guide" aria-label="Guide"><Compass className="w-4 h-4" /></button>}
-                <button onClick={() => setShowChangesPanel(true)} className="p-1.5 rounded-md text-[var(--text-faint)] hover:bg-[var(--surface-3)]" title="Changelog" aria-label="Changelog"><ScrollText className="w-4 h-4" /></button>
-                <button onClick={() => setShowHelp(true)} className="p-1.5 rounded-md text-[var(--text-faint)] hover:bg-[var(--surface-3)]" title="Help" aria-label="Help"><BookOpen className="w-4 h-4" /></button>
-                <a href={ISSUES_NEW_URL} target="_blank" rel="noopener noreferrer" className="p-1.5 rounded-md text-[var(--text-faint)] hover:bg-[var(--surface-3)]" title="Report an issue" aria-label="Report an issue"><Bug className="w-4 h-4" /></a>
+                <button onClick={() => setShowHelp(true)} className="p-1.5 rounded-md text-[var(--text-faint)] hover:bg-[var(--surface-3)]" title="Help & Learning" aria-label="Help & Learning"><BookOpen className="w-4 h-4" /></button>
               </div>
             </div>
           )}
@@ -820,8 +849,14 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
         <HelpCenter
           onClose={() => setShowHelp(false)}
           onGuide={!IS_STATIC ? () => { setShowHelp(false); setShowGuide(true); } : undefined}
+          onTour={() => { setShowHelp(false); setShowTour(true); }}
+          onChangelog={() => { setShowHelp(false); setShowChangesPanel(true); }}
+          issuesUrl={ISSUES_NEW_URL}
           guideUrl={`${BASE_PATH}/help/researcher-guide.md`}
         />
+      )}
+      {showTour && (
+        <Tutorial steps={tourSteps} onClose={() => setShowTour(false)} title="Guided tour" />
       )}
       {!IS_STATIC && showGuide && GuideAssistant && (
         <GuideAssistant

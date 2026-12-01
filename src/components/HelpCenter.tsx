@@ -1,20 +1,24 @@
 'use client';
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   X, Search, BookOpen, Compass, ChevronRight,
   MousePointerClick, Layers, TrendingUp, BarChart3, Download,
   Info, FlaskConical, FileText, ShieldCheck,
+  PlayCircle, ScrollText, ExternalLink, Grid3X3,
 } from 'lucide-react';
+import { useModalDialog } from './viewers/useModalDialog';
 
 /* ---------------------------------------------------------------------------
    HelpCenter: a deep, practical, searchable in-app documentation panel.
 
-   This is the "help button" deliverable. It is written for biologists (not
-   engineers) and intentionally explicit so the same text can be pasted into an
-   institutional AI assistant. Every section is plain prose + concrete steps;
-   the search box filters sections live so it reads like a small semantic index
-   over the docs. A cross-link opens the Guide and Ask-your-AI prompt builder.
+   This is the consolidated Help & Learning panel behind the single sidebar
+   entry. It is written for biologists (not engineers) and intentionally
+   explicit so the same text can be pasted into an institutional AI assistant.
+   Every section is plain prose + concrete steps; the search box filters
+   sections live so it reads like a small semantic index over the docs.
+   Quick actions in the contents column open the Guide / guided tour /
+   changelog / issue tracker from this one panel.
 --------------------------------------------------------------------------- */
 
 type Block =
@@ -46,6 +50,13 @@ const SECTIONS: Section[] = [
         'Database Tables: the raw LIMS tables with search, sort, filters, pagination, and CSV export. Use this to audit source rows or trace where a number came from. (Hidden on the public static deployment.)',
         'Mutation Explorer: the curated scientific views built on those tables: Sample Selection, Comparative View (heatmap), Copy Number, and Barcode Charts.',
         'Plate Design: a browser-local, read-only planning workspace for 1 to 24 fixed 96-well layouts. It offers snapshot suggestions, JSON and pipeline CSV hand-off, but never writes to LIMS. Export JSON regularly because browser storage can be cleared.',
+      ] },
+      { kind: 'steps', items: [
+        'Open Sample Selection in the left sidebar, pick an experiment, then tick the samples you want.',
+        'Open Comparative View to see those samples as heatmap columns, or Copy Number for trajectories over transfers.',
+        'Click any OD600 sparkline for the full growth-curve popup; click a heatmap cell or a mutation name for its detail popup.',
+        'Export any figure from its toolbar: PNG through the preview/editor modal, CSV for the underlying values.',
+        'Come back here any time: the sidebar Help & Learning entry (or the ? key) reopens this panel.',
       ] },
       { kind: 'note', text: 'The Dev and Public deployments are built from different database snapshots, so they can show different tabs. If Barcode Charts is missing, that snapshot has no non-empty verAB_barcodes table.' },
     ],
@@ -138,6 +149,12 @@ const SECTIONS: Section[] = [
         'Column-count control (Auto/1/2/3/4) and Clear all keep the layout under your control.',
         'Selection in the left sidebar and selection in the shared legend are the same selection, so they never disagree.',
       ] },
+      { kind: 'steps', items: [
+        'In Barcode Charts, select candidates (or group by VerA/VerB subunit), then add charts to Compare.',
+        'In Compare, switch Reads vs Fraction and pick a panel sort: As added, Name, Dominant combination, Final richness, or Total reads.',
+        'Click a shared legend entry to toggle that candidate in every panel at once; hover to highlight it across all panels.',
+        'Set the column count (Auto/1/2/3/4) to keep panels readable, then export PNG or CSV from the toolbar.',
+      ] },
     ],
   },
   {
@@ -176,8 +193,31 @@ const SECTIONS: Section[] = [
         'Data-rendered specs: mutation heatmaps, growth curves, copy-number trajectories, VerA / VerB pairing, barcode stacked bars, barcode heatmaps, and growth comparison panels are rebuilt from the active data state for export.',
         'Fallback exports: views that have not been migrated yet still use the same PNG modal with the current DOM exporter.',
       ] },
+      { kind: 'steps', items: [
+        'Set your filters, selection, and chart mode first — exports capture the active state.',
+        'Click "Export figure" on the chart toolbar to open the PNG preview/editor modal.',
+        'Adjust the title, subtitle, axis titles, size, colors, and caption, then download the PNG.',
+        'Use the separate CSV button whenever you will make a quantitative claim.',
+      ] },
       { kind: 'note', text: 'Set filters, isolate a lineage, or pick Reads vs Fraction first, then export. Data-rendered exports summarize the active chart state, selected samples, selected candidates, and transfer filters.' },
       { kind: 'rule', title: 'Caption template', text: 'AI-ALE LIMS viewer visualization exported from the read-only LIMS mirror snapshot. Samples were filtered by [experiment/condition/strain/donor DNA/replicate]. Barcode labels are A#-B# VerA/VerB combinations. Frequency heatmap colors use a fixed 0% to 100% scale; copy-number rows use a row-local min/max scale. Growth metrics, when shown, are descriptive estimates from observed OD600 points and are not fitted kinetic-model parameters.' },
+    ],
+  },
+  {
+    id: 'plate-design',
+    title: 'Plate Design workspace',
+    icon: <Grid3X3 className="w-4 h-4" />,
+    summary: 'Browser-local planning of 1-24 fixed 96-well plates: assign conditions to wells, then hand off JSON or pipeline CSV. Never writes to LIMS.',
+    blocks: [
+      { kind: 'steps', items: [
+        'Open Plate Design in the left sidebar and enter a robotic run name (step 1).',
+        'In step 2, add one condition per factor set (experiment, strain, condition / media, transforming DNA) — each gets a color chip C1, C2, …',
+        'In step 3, add up to 24 plates, pick a condition in the palette, and click wells to assign it; use Fill unassigned / Fill row / Fill column for bulk work.',
+        'Arrow keys move focus across the well grid, Home/End jump within a row, and Enter/Space assigns the active condition. Click a well for its detail popover; hover for the tooltip.',
+        'In step 4, review every plate as a mini map plus the validation checklist; use "Go to" on an issue to jump straight to it.',
+        'Export JSON regularly (browser storage can be cleared) and download the pipeline CSV for hand-off. Snapshots stay in this browser only.',
+      ] },
+      { kind: 'note', text: 'This workspace never creates LIMS runs, plates, conditions, samples, or assignments. Use Export map to download the plate map as a PNG.' },
     ],
   },
   {
@@ -236,7 +276,7 @@ const SECTIONS: Section[] = [
         'Press Esc to close any popup or modal.',
         'In the Copy Number and Barcode legends, use the search box to jump to a lineage or candidate instead of scrolling.',
         'Click a legend entry to isolate it; click again to release.',
-        'Collapse the left sidebar (chevron at the top) to give charts more width; the Help, Guide, and Changelog buttons stay reachable as icons.',
+        'Collapse the left sidebar (chevron at the top) to give charts more width; the Help & Learning button stays reachable as an icon.',
         'Every chart toolbar has an Export figure PNG preview button and, where applicable, a separate CSV button.',
       ] },
     ],
@@ -319,10 +359,13 @@ function sectionMatches(s: Section, q: string): boolean {
 }
 
 export default function HelpCenter({
-  onClose, onGuide, guideUrl,
+  onClose, onGuide, onTour, onChangelog, issuesUrl, guideUrl,
 }: {
   onClose: () => void;
   onGuide?: () => void;
+  onTour?: () => void;
+  onChangelog?: () => void;
+  issuesUrl?: string;
   guideUrl?: string;
 }) {
   const [query, setQuery] = useState('');
@@ -330,11 +373,9 @@ export default function HelpCenter({
   const bodyRef = useRef<HTMLDivElement>(null);
   const sectionRefs = useRef<Record<string, HTMLElement | null>>({});
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  // Shared modal contract: Esc closes, focus moves into the dialog on open,
+  // and focus returns to the opener on close (viewers/useModalDialog.ts).
+  useModalDialog(true, onClose);
 
   const visible = useMemo(() => SECTIONS.filter(s => sectionMatches(s, query)), [query]);
 
@@ -346,15 +387,17 @@ export default function HelpCenter({
     }
   };
 
+  const quickAction = 'w-full flex items-center gap-2 px-2 py-1.5 rounded-md text-[12px] font-medium border border-[var(--border)] bg-[var(--surface)] text-[var(--text-soft)] hover:bg-[var(--surface-3)] hover:text-[var(--text)]';
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm" role="dialog" aria-modal="true">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="Help and Learning">
       <div className="bg-[var(--surface)] text-[var(--text)] border border-[var(--border)] rounded-xl shadow-2xl w-full max-w-6xl h-[88vh] flex flex-col overflow-hidden">
         {/* Header */}
         <div className="px-5 py-3 border-b border-[var(--border)] flex items-center gap-3 shrink-0">
           <BookOpen className="w-5 h-5 text-[var(--accent-600)]" />
           <div className="min-w-0 flex-1">
-            <h2 className="text-[17px] font-semibold leading-none">Help & Researcher Guide</h2>
-            <p className="text-[11.5px] text-[var(--text-soft)] mt-1">Practical, biologist-friendly documentation for every view, with color rules, data provenance, export, and manuscript wording.</p>
+            <h2 className="text-[17px] font-semibold leading-none">Help &amp; Learning</h2>
+            <p className="text-[11.5px] text-[var(--text-soft)] mt-1">Searchable docs for every view, plus the how-do-I Guide, guided tour, changelog, and issue tracker — all from this one panel.</p>
           </div>
           {onGuide && <button onClick={onGuide} className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[12px] font-medium border border-[var(--border)] hover:bg-[var(--surface-3)]">
             <Compass className="w-4 h-4 text-[var(--accent-600)]" /> Open Guide
@@ -375,6 +418,15 @@ export default function HelpCenter({
                   className="w-full pl-8 pr-2 py-1.5 text-[12px] rounded-md border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] focus:outline-none focus:border-[var(--accent-400)]"
                 />
               </div>
+              {(onTour || onGuide || onChangelog || issuesUrl) && (
+                <div className="mt-2 pt-2 border-t border-[var(--border)] space-y-1" aria-label="Help and learning actions">
+                  <div className="lims-label mb-1">Start here</div>
+                  {onTour && <button onClick={onTour} className={quickAction}><PlayCircle className="w-3.5 h-3.5 shrink-0 text-[var(--accent-600)]" />Take the guided tour</button>}
+                  {onGuide && <button onClick={onGuide} className={quickAction}><Compass className="w-3.5 h-3.5 shrink-0 text-[var(--accent-600)]" />How-do-I Guide</button>}
+                  {onChangelog && <button onClick={onChangelog} className={quickAction}><ScrollText className="w-3.5 h-3.5 shrink-0 text-[var(--accent-600)]" />Changelog &amp; data snapshot</button>}
+                  {issuesUrl && <a href={issuesUrl} target="_blank" rel="noopener noreferrer" className={quickAction}><ExternalLink className="w-3.5 h-3.5 shrink-0 text-[var(--accent-600)]" />Report an issue</a>}
+                </div>
+              )}
             </div>
             <nav className="flex-1 overflow-y-auto p-2 space-y-0.5">
               {visible.map(s => (
