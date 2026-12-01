@@ -158,6 +158,7 @@ curl -i -H 'Range: bytes=0-99' http://127.0.0.1:8765/owner/exact/prefix/db/lims.
 The range response must be `206 Partial Content` with a valid `Content-Range`. A prefix mismatch is a build failure. If the owner supplies no prefix, use `--root-path ''` consistently. External KIND status remains unresolved until the owner supplies and confirms the missing contract items.
 
 - The KIND app deployment package lives in [`kind/`](../kind/): `kind/aiale-viewer.json` (app plugin manifest for `kbaseincubator/kb2-kind-singleuser`), `kind/serve-static.mjs` (zero-dependency loopback static server used as the app `launch.cmd`), and `kind/README.md` (exact build / PR / `kind install` steps plus the auth model). The viewer's client-side KBase identity badge and approved-list gating (`src/lib/kbaseAuth.ts` + `src/config/approvedUsers.json`) are fail-closed view state only, not a data security boundary: apps behind the hub proxy act as the user (ADR-0010), so real data scoping requires server-side enforcement (ADR-0024).
+- The header Snapshot popover + Full-view approve control is the temporary manual full-view workaround (m0139/E34): `src/lib/dataMode.ts` maps viewer payload routes to the prebaked `data/*.json` snapshot in trim mode, persists only the additive `lims:ui:dataMode` / `lims:ui:approvedUser` keys, and in static builds both modes serve the same prebaked data (badge only).
 
 ## 9. Server compatibility only
 
