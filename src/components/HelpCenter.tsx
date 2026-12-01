@@ -276,6 +276,7 @@ const SECTIONS: Section[] = [
         'Press Esc to close any popup or modal.',
         'In the Copy Number and Barcode legends, use the search box to jump to a lineage or candidate instead of scrolling.',
         'Click a legend entry to isolate it; click again to release.',
+        'Press ? anywhere outside a text field to open or close Help & Learning.',
         'Collapse the left sidebar (chevron at the top) to give charts more width; the Help & Learning button stays reachable as an icon.',
         'Every chart toolbar has an Export figure PNG preview button and, where applicable, a separate CSV button.',
       ] },

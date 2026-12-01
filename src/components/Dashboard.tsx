@@ -11,7 +11,7 @@ import {
   Database, Search, Sun, Moon, Table2,
   Server, HardDrive, RefreshCw, AlertCircle,
   ChevronLeft, ChevronRight, X, Clock, GitBranch,
-  BookOpen, ScrollText,
+  BookOpen, ScrollText, Link, Check,
 } from 'lucide-react';
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
@@ -160,6 +160,7 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
   const [showHelp, setShowHelp] = useState(false);
   const [showGuide, setShowGuide] = useState(false);
   const [showTour, setShowTour] = useState(false);
+  const [linkCopied, setLinkCopied] = useState(false);
   // Guide actions converge on the same canonical destination state as the sidebar.
   const navigate = (a: GuideAction) => {
     if (a.view) setActiveView(migrateActiveView(a.view));
@@ -210,6 +211,38 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
     },
   ], []);
 
+  // Shareable link (H3, additive): current view + mutation tab + selected sample
+  // ids encoded in the URL hash only. No storage key is added or changed; on load
+  // the hash is applied once (see the restore effect below).
+  const copyShareLink = async () => {
+    const h = new URLSearchParams();
+    h.set('v', activeView);
+    if (activeView.startsWith('viewer:') && mutationTab) h.set('tab', mutationTab);
+    try {
+      const raw = localStorage.getItem('lims:mutation:selected');
+      const arr = raw ? JSON.parse(raw) : null;
+      if (Array.isArray(arr) && arr.length) h.set('sel', arr.join(','));
+    } catch {}
+    const hash = h.toString();
+    try { history.replaceState(null, '', `#${hash}`); } catch {}
+    try { await navigator.clipboard.writeText(`${window.location.origin}${window.location.pathname}#${hash}`); } catch {}
+    setLinkCopied(true);
+    window.setTimeout(() => setLinkCopied(false), 1600);
+  };
+
+  // "?" toggles Help & Learning from anywhere outside a text field.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== '?' || e.metaKey || e.ctrlKey || e.altKey) return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+      e.preventDefault();
+      setShowHelp(s => !s);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
   // The persisted top-level destination is authoritative, including legacy views.
   // Only sessions without a top-level destination may restore the old plate tab.
   useEffect(() => {
@@ -222,6 +255,18 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
       const restored = restoreActiveView(stored, oldTab);
       if (oldTab === 'plateDesign') localStorage.setItem('lims:mutation:tab', 'samples');
       setActiveView(restored);
+      // Share-link restore (H3, additive): a URL hash #v=...&tab=...&sel=... is
+      // applied once on load and wins over stored state. It writes only existing
+      // keys (lims:activeView persists via the effect below; lims:mutation:selected
+      // keeps its established JSON-array format) — no new storage keys.
+      const hp = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+      const hv = hp.get('v');
+      if (hv) setActiveView(migrateActiveView(hv));
+      const hsel = hp.get('sel');
+      if (hsel) {
+        const ids = hsel.split(',').map(s => s.trim()).filter(Boolean);
+        if (ids.length) localStorage.setItem('lims:mutation:selected', JSON.stringify(ids));
+      }
     } catch {}
   }, []);
 
@@ -591,6 +636,9 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
 
           <div className="h-5 w-px bg-[var(--border)] mx-0.5" />
 
+          <button onClick={copyShareLink} className="lims-btn lims-btn-ghost p-1.5" title="Copy a shareable link with the current view and sample selection" aria-label="Copy shareable link">
+            {linkCopied ? <Check className="w-4 h-4 text-[var(--data-grow)]" /> : <Link className="w-4 h-4" />}
+          </button>
           <button onClick={refreshTables} className="lims-btn lims-btn-ghost p-1.5" title="Refresh tables">
             <RefreshCw className={cn("w-4 h-4", tablesLoading && "animate-spin")} />
           </button>
