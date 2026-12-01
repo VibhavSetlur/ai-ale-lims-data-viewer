@@ -123,8 +123,8 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
   const [, setSwitching] = useState(false);
   const [switchError, setSwitchError] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState(false);
-  // Static releases open the curated sample viewer; server mode opens database tables.
-  const [activeView, setActiveView] = useState<ActiveView>(IS_STATIC ? 'viewer:samples' : 'tables');
+  // Public-default (m0157): open the curated sample viewer unless Full view is already approved; full mode in server mode opens database tables.
+  const [activeView, setActiveView] = useState<ActiveView>(getDataMode() === 'trim' ? 'viewer:samples' : 'tables');
   const [mutationTab, setMutationTab] = useState<MutationTab>('samples');
   const [mutationExplorerEpoch, setMutationExplorerEpoch] = useState(0);
   // Manual full-view data mode (E34/m0139): 'full' = live /api routes, 'trim' =

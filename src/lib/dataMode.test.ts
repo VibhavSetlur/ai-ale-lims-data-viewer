@@ -56,10 +56,10 @@ describe('additive storage keys and defaults', () => {
     expect(DATA_MODE_EVENT).toBe('lims:datamode');
   });
 
-  it('defaults to full in local dynamic dev (not static), trim only for static builds', () => {
+  it('defaults to public trim everywhere when no key is stored (m0157)', () => {
     expect(IS_STATIC).toBe(false); // test env has no NEXT_PUBLIC_STATIC=1
-    expect(defaultDataMode()).toBe('full');
-    expect(getDataMode()).toBe('full'); // no window at all
+    expect(defaultDataMode()).toBe('trim');
+    expect(getDataMode()).toBe('trim'); // no window at all
   });
 });
 
@@ -95,7 +95,7 @@ describe('set/get data mode (additive)', () => {
   it('falls back to the default for missing or invalid stored values', () => {
     const mock = installWindowMock();
     mock.store.set(DATA_MODE_KEY, 'bogus');
-    expect(getDataMode()).toBe('full');
+    expect(getDataMode()).toBe('trim');
   });
 
   it('stores and clears the approved user under the additive key', () => {
@@ -169,6 +169,8 @@ describe('mapViewerApiUrl', () => {
 
 describe('fetchDataMode', () => {
   it('passes viewer URLs straight to /api in full mode', async () => {
+    installWindowMock();
+    setDataMode('full'); // explicit: the default is trim (public) since m0157
     const fetchMock = vi.fn().mockResolvedValue(new Response('{}', { status: 200 }));
     vi.stubGlobal('fetch', fetchMock);
     await fetchDataMode('/api/mutations?experiment=TFMN1');

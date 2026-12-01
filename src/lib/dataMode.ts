@@ -15,9 +15,9 @@
  * rewritten. Cross-tab sync rides the native 'storage' event plus a same-tab
  * custom 'lims:datamode' event.
  *
- * Default (m0001 decision): 'trim' only when no stored key AND IS_STATIC
- * (production static deploy is public by default); local dynamic dev defaults
- * to 'full' so nothing changes for local use.
+ * Default (m0157): always 'trim' (public view) when no key is stored — the
+ * viewer opens on the public view everywhere until the user approves Full view
+ * once; that choice then persists per browser via the additive keys below.
  */
 import { fetchData, IS_STATIC, BASE_PATH } from './dataSource';
 
@@ -27,9 +27,9 @@ export const DATA_MODE_KEY = 'lims:ui:dataMode';
 export const APPROVED_USER_KEY = 'lims:ui:approvedUser';
 export const DATA_MODE_EVENT = 'lims:datamode';
 
-/** Default mode when no key is stored: trim only for static/production builds, full for local dynamic dev. */
+/** Default mode when no key is stored: always 'trim' — public view until Full view is approved (m0157). */
 export function defaultDataMode(): DataMode {
-  return IS_STATIC ? 'trim' : 'full';
+  return 'trim';
 }
 
 export function getDataMode(): DataMode {
