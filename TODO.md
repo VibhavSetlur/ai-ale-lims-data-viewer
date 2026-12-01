@@ -1,0 +1,28 @@
+# TODO — open items & improvement backlog
+
+Read this first (referenced from `AGENTS.md`). Checked = done and verified on `feat/ui-reorg-phase1`.
+
+## Phase 3 — KBase KIND deployment (owner: user + David, see `evidence` in team workspace E33)
+
+- [ ] Open a PR adding `kind/aiale-viewer.json` as `plugins/aiale-viewer.json` in `kbaseincubator/kb2-kind-singleuser` (that `plugins/` dir is the default app set), then run `kind install aiale-viewer` on the hub. Resulting URL: `https://hub.berdl.kbase.us/user/<you>/proxy/<port>/`. Do NOT push from the agent; the PR is a human action.
+- [ ] Populate `src/config/approvedUsers.json` with the approved KBase usernames before any release (viewer shows "Public view" badge until then; identity via `kbase.us/services/auth/api/V2/me` with `credentials:'include'`, CORS-verified for the hub origin, fail-closed).
+- [ ] Real full-vs-public **data** scoping needs server-side enforcement (KIND ADR-0024). Current gating is client-side view-level only — the static bundle contains the public dataset; treat the approved list as a UX gate, not a security boundary, until server-side scoping lands.
+- [ ] David: more robust app-deployment advice expected "by Monday"; still open: a test account / devtools inspection of the logged-in cookie state; "under whose permissions do apps pull data" (ADR-0010: apps act as the server's own user with their token).
+
+## Improvements (next batch — keep the current look & usage; no semantic color changes)
+
+- [ ] Help & Learning rework (Natascha's feedback): bottom of the left sidebar currently has Guide (dynamic only) + Changelog + Help + Report an issue. Make it one useful Help & Learning experience (searchable docs exist in `HelpCenter.tsx`; guided answers in `GuideAssistant.tsx`; tour in `Tutorial.tsx`).
+- [ ] Evaluate Natascha's suggestion: make Help & Learning a sub-selection of Project Viewers instead of the sidebar bottom.
+- [ ] Plate Design visual polish without changing how it works (`PlateDesignWorkspace.tsx`).
+- [ ] Small researcher-focused interactivity that doesn't change usage: side-by-side compare layout option, viz micro-interactions (crosshair exists), data provenance/tracing affordances, light customizability (density, chart presets). Semantic viz colors stay byte-identical (guard: `tmp/phase25/semantic-baseline.txt`).
+
+## Ops / hygiene
+
+- [ ] `ops/proposed-indexes-phase26.sql` may be applied to the real DB by ops only. The DB file is read-only in this repo; indexes were never applied here.
+- [ ] Re-run the full `npm run build` gate before any release (last full green was at P5; V1/V2/P3 commits after that were verified with tsc+tests+diffcheck+parity+probe per the fast style).
+- [ ] Server for local inspection: `http://127.0.0.1:4096` (start with `SQLITE_PATH=$PWD/data/lims_indexed.db npm run dev -- -p 4096 -H 127.0.0.1`).
+
+## Known limitations (accepted, on record)
+
+- [ ] Live browser hover-probe of the growth/verAB/copyNumber/plate chart surfaces is covered by code anchors + screenshots, not a scripted hover pass.
+- [ ] Run-26 parity report had 4 probe-side timeout rows (slow mutations API) carried as PENDING; resolved by the P0–P7 payload cache (warm ≤0.16s).
