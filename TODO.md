@@ -26,3 +26,15 @@ Read this first (referenced from `AGENTS.md`). Checked = done and verified on `f
 
 - [ ] Live browser hover-probe of the growth/verAB/copyNumber/plate chart surfaces is covered by code anchors + screenshots, not a scripted hover pass.
 - [ ] Run-26 parity report had 4 probe-side timeout rows (slow mutations API) carried as PENDING; resolved by the P0–P7 payload cache (warm ≤0.16s).
+
+## Phase 3 — manual full-view workaround (m0139, run 42)
+- [x] Snapshot button (top-right) + popover (dataset date, Full view area)
+- [x] Approve dialog (KBase username or `dev` any case) vs src/config/approvedUsers.json
+- [x] localStorage persistence `lims:ui:dataMode` + `lims:ui:approvedUser` (additive), cross-tab sync
+- [x] trim = prebaked public/data snapshot; full = live /api (both in branch)
+- [ ] USER: populate src/config/approvedUsers.json (edit yourself; bundled at deploy)
+- [ ] Later: replace workaround with real KBase token auth (E33; /api/V2/me credentials:'include', CORS verified for hub.berdl.kbase.us)
+- [ ] Later: server-side trim/full data scoping (ADR-0024); client-side gate is NOT a security boundary
+- [ ] USER: open PR adding kind/aiale-viewer.json as plugins/aiale-viewer.json in kbaseincubator/kb2-kind-singleuser, then `kind install aiale-viewer`
+- [ ] David: Monday update on robust app deployments; test account for devtools cookie inspection
+- [ ] Before any release: full `npm run build` gate (skipped during fast iterations per m0091)
