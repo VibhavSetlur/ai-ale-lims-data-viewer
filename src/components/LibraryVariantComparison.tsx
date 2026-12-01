@@ -7,7 +7,7 @@ import {
 } from 'lucide-react';
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
-import { fetchData } from '../lib/dataSource';
+import { fetchDataMode } from '../lib/dataMode';
 import { projectVariantDataset, VARIANT_GROUP_MODES, type VariantGroupMode } from '../lib/variantGrouping';
 import type { FigureSpec } from '../lib/figureSpec';
 import ExportFigureMenu from './ExportFigureMenu';
@@ -278,7 +278,7 @@ export default function LibraryVariantComparison({ samples, selected, loading: s
   useEffect(() => {
     let alive = true;
     setLoading(true); setError(null); setDataset(null);
-    fetchData('/api/library-variants')
+    fetchDataMode('/api/library-variants')
       .then(async response => {
         const json: unknown = await response.json();
         const payload = json as LibraryVariantDataset;

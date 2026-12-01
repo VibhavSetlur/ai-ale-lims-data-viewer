@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import dynamic from 'next/dynamic';
 import { fetchData, IS_STATIC, BASE_PATH } from '../lib/dataSource';
+import { getDataMode, onDataModeChange, defaultDataMode, type DataMode } from '../lib/dataMode';
 import { DEPLOYMENT_CHANNELS, type BuildInfo, type DeploymentChannel } from '../lib/buildInfo';
 import { releaseNotes } from '../lib/releaseNotes';
 import { PROJECT_TITLE, migrateActiveView, restoreActiveView, navigationSections, type ActiveView, type MutationTab } from '../lib/navigation';
@@ -125,6 +126,21 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
   const [activeView, setActiveView] = useState<ActiveView>(IS_STATIC ? 'viewer:samples' : 'tables');
   const [mutationTab, setMutationTab] = useState<MutationTab>('samples');
   const [mutationExplorerEpoch, setMutationExplorerEpoch] = useState(0);
+  // Manual full-view data mode (E34/m0139): 'full' = live /api routes, 'trim' =
+  // the prebaked public snapshot. React state mirrors localStorage so every open
+  // tab syncs via onDataModeChange (storage + custom event); dataModeEpoch mirrors
+  // mutationExplorerEpoch so viewers refetch through the mapped URLs on a switch.
+  const [dataMode, setDataModeState] = useState<DataMode>(() => defaultDataMode());
+  const [dataModeEpoch, setDataModeEpoch] = useState(0);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- Hydrates the persisted mode after mount (SSR-safe init above).
+    setDataModeState(getDataMode());
+    const unsubscribe = onDataModeChange(() => {
+      setDataModeState(getDataMode());
+      setDataModeEpoch(epoch => epoch + 1);
+    });
+    return unsubscribe;
+  }, []);
   const [mirrorInfo, setMirrorInfo] = useState<MirrorInfo | null>(null);
   const [showMirror, setShowMirror] = useState(false);
   const mirrorRef = useRef<HTMLDivElement>(null);
@@ -282,6 +298,24 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
       setMutationExplorerEpoch(epoch => epoch + 1);
     }
   }, [activeView]);
+
+  // In trim mode the raw Database Tables section is hidden (server-only surface
+  // with no prebaked equivalent). Static builds keep it: there both modes serve
+  // the same prebaked data and the mode control is badge-only (E34).
+  const visibleSections = useMemo(
+    () => (IS_STATIC || dataMode !== 'trim')
+      ? navigationSections
+      : navigationSections.filter(section => section.label !== 'Project Databases'),
+    [dataMode],
+  );
+
+  // Never strand the user on the hidden tables view when trim engages.
+  useEffect(() => {
+    if (!IS_STATIC && dataMode === 'trim' && activeView === 'tables') {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- Trim mode hides the raw table surface; leave it.
+      setActiveView('projectOverview');
+    }
+  }, [dataMode, activeView]);
 
   // Persist sidebar state
   useEffect(() => {
@@ -665,7 +699,7 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
                     <ChevronLeft className="w-3.5 h-3.5" />
                   </button>
                 </div>
-                {navigationSections.map(section => (
+                {visibleSections.map(section => (
                   <section key={section.label} aria-label={section.label} className="mb-2 last:mb-0">
                     <h2 className="lims-label px-1 mb-1">{section.label}</h2>
                     {section.items.map(item => {
@@ -762,7 +796,7 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
               <button onClick={() => setCollapsed(false)} className="lims-btn lims-btn-ghost p-1.5" title="Expand sidebar" aria-label="Expand sidebar">
                 <ChevronRight className="w-4 h-4" />
               </button>
-              {navigationSections.flatMap(section => section.items).filter(item => item.view).map(item => {
+              {visibleSections.flatMap(section => section.items).filter(item => item.view).map(item => {
                 const Icon = item.icon;
                 const isActive = item.view === activeView;
                 return (
@@ -789,8 +823,8 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
         <div className="flex-1 min-w-0 p-3 flex flex-col overflow-hidden bg-[var(--surface-2)] relative">
           <div className="flex-1 min-h-0">
             {activeView.startsWith('viewer:') ? (
-              <MutationExplorer key={mutationExplorerEpoch} initialTab={mutationTab} showInternalTabs={false} />
-            ) : activeView === 'plateDesign' && PlateDesignWorkspace ? <PlateDesignWorkspace />
+              <MutationExplorer key={`${mutationExplorerEpoch}:${dataModeEpoch}`} dataModeEpoch={dataModeEpoch} initialTab={mutationTab} showInternalTabs={false} />
+            ) : activeView === 'plateDesign' && PlateDesignWorkspace ? <PlateDesignWorkspace key={`plate:${dataModeEpoch}`} />
               : activeView === 'projectOverview' ? <ProjectOverview />
               : activeView === 'projectTeam' ? <ProjectTeam />
               : activeView === 'publishedDatasets' ? <PublishedDatasets />

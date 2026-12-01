@@ -12,7 +12,8 @@ import Notice, { ViewerLoading } from './ViewerNotice';
 import ViewInfo from './ViewInfo';
 import LibraryVariantComparison from './LibraryVariantComparison';
 import DgoAAlleleComparison from './DgoAAlleleComparison';
-import { fetchData, IS_STATIC } from '../lib/dataSource';
+import { IS_STATIC } from '../lib/dataSource';
+import { fetchDataMode } from '../lib/dataMode';
 import ExportFigureMenu from './ExportFigureMenu';
 import Tooltip from './viewers/Tooltip';
 import ProgressBar from './viewers/ProgressBar';
@@ -495,9 +496,11 @@ function sortSamples(samples: MutationSample[]): MutationSample[] {
 interface MutationExplorerProps {
   initialTab?: Tab;
   showInternalTabs?: boolean;
+  /** Bumped by the Dashboard on every data-mode switch; refetches through the mapped URLs. */
+  dataModeEpoch?: number;
 }
 
-export default function MutationExplorer({ initialTab, showInternalTabs = true }: MutationExplorerProps) {
+export default function MutationExplorer({ initialTab, showInternalTabs = true, dataModeEpoch }: MutationExplorerProps) {
   const [tab, setTab] = useState<Tab>('samples');
   const [data, setData] = useState<MutationDataset | null>(null);
   const [loading, setLoading] = useState(true);
@@ -587,7 +590,7 @@ export default function MutationExplorer({ initialTab, showInternalTabs = true }
       if (expFilter) qs.set('experiment', expFilter);
       if (regFilter) qs.set('registry', regFilter);
       const url = qs.toString() ? `/api/mutations?${qs.toString()}` : '/api/mutations';
-      const res = await fetchData(url);
+      const res = await fetchDataMode(url);
       const json = await res.json();
       if (epoch !== loadEpoch.current) return;
       if (!res.ok && !json.error) throw new Error(`HTTP ${res.status}`);
@@ -603,7 +606,7 @@ export default function MutationExplorer({ initialTab, showInternalTabs = true }
     // eslint-disable-next-line react-hooks/set-state-in-effect -- Starts request-driven mutation loading.
     load(experiment, registry);
     return () => { ++loadEpoch.current; };
-  }, [experiment, registry]);
+  }, [experiment, registry, dataModeEpoch]);
 
   // Changing the experiment also resets the registry: the set of available
   // registries differs by experiment, so a stale pin would silently fall back

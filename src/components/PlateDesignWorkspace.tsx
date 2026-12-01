@@ -3,7 +3,7 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Download, Grid3X3, RotateCcw, Upload, ChevronRight, ChevronLeft, AlertTriangle, Info, X, Check } from 'lucide-react';
 import { addCondition, addPlate, allWellIds, assignWell, clearPlate, createEmptyDesign, deleteCondition, deletePlate, duplicatePlateLayout, fillPlateWells, filterFactorOptions, MAX_PLATES, MAX_SNAPSHOTS, MAX_STORE_BYTES, migratePlateDesignStore, occupancySummary, parseDesignJson, parsePipelineCsv, PlateCondition, PlateDesign, PlateDesignStore, PlateDesignSuggestionsResponse, ValidationIssue, replicateNumbers, serializeDesignJson, serializePipelineCsv, serializedStoreBytes, updateCondition, updatePlate, validateDesign, WellId } from '../lib/plateDesign';
-import { fetchData } from '../lib/dataSource';
+import { fetchDataMode } from '../lib/dataMode';
 import ViewerNotice, { ViewerLoading } from './ViewerNotice';
 import ExportFigureMenu from './ExportFigureMenu';
 import Tooltip from './viewers/Tooltip';
@@ -68,7 +68,7 @@ export default function PlateDesignWorkspace() {
 
   const loadSuggestions = () => {
     setSuggestionFailed(false);
-    fetchData('/api/plate-design/factors')
+    fetchDataMode('/api/plate-design/factors')
       .then(async response => {
         if (!response.ok) throw new Error();
         return response.json() as Promise<PlateDesignSuggestionsResponse>;

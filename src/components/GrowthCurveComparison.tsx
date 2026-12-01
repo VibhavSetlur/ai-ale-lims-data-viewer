@@ -7,7 +7,7 @@ import { twMerge } from 'tailwind-merge';
 import ExportFigureMenu from './ExportFigureMenu';
 import ViewInfo from './ViewInfo';
 import Notice, { ViewerLoading } from './ViewerNotice';
-import { fetchData } from '@/lib/dataSource';
+import { fetchDataMode } from '@/lib/dataMode';
 import type { FigureSpec } from '@/lib/figureSpec';
 import ChartTooltip, { Crosshair } from './viewers/ChartTooltip';
 import ProgressBar from './viewers/ProgressBar';
@@ -311,7 +311,7 @@ export default function GrowthCurveComparison(props: GrowthCurveComparisonProps)
     const url = experiment
       ? `/api/growth-series?experiment=${encodeURIComponent(experiment)}`
       : '/api/growth-series';
-    fetchData(url)
+    fetchDataMode(url)
       .then(async r => {
         const json = await r.json();
         if (!r.ok || json.error) throw new Error(json.error || `HTTP ${r.status}`);

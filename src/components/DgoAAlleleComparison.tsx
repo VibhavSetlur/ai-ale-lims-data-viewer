@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Download, Info, Loader2 } from 'lucide-react';
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
-import { fetchData } from '@/lib/dataSource';
+import { fetchDataMode } from '@/lib/dataMode';
 import Notice, { ViewerLoading } from './ViewerNotice';
 import ExportFigureMenu from './ExportFigureMenu';
 import ChartTooltip from './viewers/ChartTooltip';
@@ -99,7 +99,7 @@ export default function DgoAAlleleComparison({ selected, onPickSamples }: DgoAAl
   useEffect(() => {
     let alive = true;
     setLoading(true); setError(null); setData(null);
-    fetchData('/api/dgoa-alleles')
+    fetchDataMode('/api/dgoa-alleles')
       .then(async response => {
         const json = (await response.json()) as DgoADataset;
         if (!response.ok || json.error) throw new Error(json.error || `HTTP ${response.status}`);
