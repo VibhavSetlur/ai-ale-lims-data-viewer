@@ -158,7 +158,7 @@ export default function PlateDesignWorkspace() {
               <div className="flex items-center gap-2">
                 <Grid3X3 className="h-5 w-5 text-[var(--accent-600)]" aria-hidden="true" />
                 <h2 className="text-lg font-semibold">Plate Design</h2>
-                <span className="rounded bg-[var(--surface-3)] px-2 py-0.5 text-xs">Browser-local draft</span>
+                <span className="rounded bg-[var(--surface-3)] px-2 py-0.5 text-xs font-medium text-[var(--text-soft)]">Browser-local draft</span>
               </div>
               <p className="mt-1 max-w-3xl text-xs text-[var(--text-soft)]">Plan fixed 96-well layouts locally. This workspace never writes runs, plates, conditions, samples, or assignments to LIMS.</p>
             </div>
@@ -235,7 +235,7 @@ export default function PlateDesignWorkspace() {
                         key={item.id}
                         role="option"
                         aria-selected={item.id === selectedPlate?.id}
-                        className={`block w-full rounded border p-2 text-left text-sm ${item.id === selectedPlate?.id ? 'border-[var(--accent-600)] bg-[var(--accent-50)]' : 'border-[var(--border)]'}`}
+                        className={`block w-full rounded-md border p-2 text-left text-sm transition-colors ${item.id === selectedPlate?.id ? 'border-[var(--accent-600)] bg-[var(--accent-50)]' : 'border-[var(--border)] hover:bg-[var(--surface-3)]'}`}
                         onClick={() => setPlateId(item.id)}
                       >
                         <div className="font-medium">{index + 1}. {item.name || 'Unnamed plate'}</div>
@@ -266,11 +266,11 @@ export default function PlateDesignWorkspace() {
                       key={item.id}
                       role="option"
                       aria-selected={item.id === selectedCondition?.id}
-                      className={`block w-full rounded border p-2 text-left text-sm ${item.id === selectedCondition?.id ? 'border-[var(--accent-600)] bg-[var(--accent-50)]' : 'border-[var(--border)]'}`}
+                      className={`block w-full rounded-md border p-2 text-left text-sm transition-colors ${item.id === selectedCondition?.id ? 'border-[var(--accent-600)] bg-[var(--accent-50)]' : 'border-[var(--border)] hover:bg-[var(--surface-3)]'}`}
                       onClick={() => setConditionId(item.id)}
                     >
                       <div className="flex items-center gap-2">
-                        <span className="inline-block w-3 h-3 rounded" style={{ backgroundColor: conditionColor(item.colorIndex) }} aria-hidden="true" />
+                        <span className="inline-block w-3 h-3 rounded-sm ring-1 ring-inset ring-black/10 dark:ring-white/10" style={{ backgroundColor: conditionColor(item.colorIndex) }} aria-hidden="true" />
                         <b>C{index + 1}</b>
                       </div>
                       <div className="text-xs text-[var(--text-soft)] mt-0.5">{item.experiment}</div>
@@ -440,7 +440,7 @@ function Conditions({
             {design.conditions.map((item, index) => (
               <li key={item.id} className="rounded border border-[var(--border)] p-3 flex items-center justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0">
-                  <span className="inline-block w-3 h-3 rounded shrink-0" style={{ backgroundColor: conditionColor(item.colorIndex) }} aria-hidden="true" />
+                  <span className="inline-block w-3 h-3 rounded-sm ring-1 ring-inset ring-black/10 dark:ring-white/10 shrink-0" style={{ backgroundColor: conditionColor(item.colorIndex) }} aria-hidden="true" />
                   <div className="min-w-0">
                     <div className="font-medium truncate">C{index + 1}: {item.experiment}</div>
                     <div className="text-xs text-[var(--text-soft)] truncate">{[item.strain, item.media, item.transformingDNA].filter(v => v.trim()).join(' · ')}</div>
@@ -694,7 +694,7 @@ function Assignment({
               key={item.id}
               role="option"
               aria-selected={item.id === plate?.id}
-              className={`block w-full rounded border p-2 text-left text-sm ${item.id === plate?.id ? 'border-[var(--accent-600)] bg-[var(--accent-50)]' : 'border-[var(--border)]'}`}
+              className={`block w-full rounded-md border p-2 text-left text-sm transition-colors ${item.id === plate?.id ? 'border-[var(--accent-600)] bg-[var(--accent-50)]' : 'border-[var(--border)] hover:bg-[var(--surface-3)]'}`}
               onClick={() => selectPlate(item.id)}
             >
               {index + 1}. {item.name || 'Unnamed plate'}
@@ -721,11 +721,11 @@ function Assignment({
               key={item.id}
               role="option"
               aria-selected={item.id === condition?.id}
-              className={`block w-full rounded border p-2 text-left text-sm ${item.id === condition?.id ? 'border-[var(--accent-600)] bg-[var(--accent-50)]' : 'border-[var(--border)]'}`}
+              className={`block w-full rounded-md border p-2 text-left text-sm transition-colors ${item.id === condition?.id ? 'border-[var(--accent-600)] bg-[var(--accent-50)]' : 'border-[var(--border)] hover:bg-[var(--surface-3)]'}`}
               onClick={() => selectCondition(item.id)}
             >
               <div className="flex items-center gap-2">
-                <span className="inline-block w-3 h-3 rounded shrink-0" style={{ backgroundColor: conditionColor(item.colorIndex) }} aria-hidden="true" />
+                <span className="inline-block w-3 h-3 rounded-sm ring-1 ring-inset ring-black/10 dark:ring-white/10 shrink-0" style={{ backgroundColor: conditionColor(item.colorIndex) }} aria-hidden="true" />
                 <b>C{index + 1}</b>
               </div>
               <span className="block text-xs text-[var(--text-soft)]">{item.experiment}</span>
@@ -863,14 +863,14 @@ function PlateEditor({
       <p className="mt-3 text-xs text-[var(--text-soft)]">The 96-well map scrolls within this region on narrow screens. Arrow keys move focus; Home and End move within a row; Enter and Space assign the active condition.</p>
 
       <div className="mt-2 flex-1 min-h-0 overflow-auto" aria-label={`${plate.name || 'Active'} plate map`} role="region" tabIndex={0}>
-        <div ref={mapRef} className="grid min-w-[540px] grid-cols-[28px_repeat(12,40px)] gap-1">
+        <div ref={mapRef} className="grid min-w-[610px] grid-cols-[30px_repeat(12,44px)] gap-1">
           <span />
           {Array.from({ length: 12 }, (_, index) => (
-            <b key={index} className="text-center text-xs pt-2">{index + 1}</b>
+            <b key={index} className="flex items-center justify-center pt-2 text-[11px] font-semibold text-[var(--text-faint)]">{index + 1}</b>
           ))}
           {['A','B','C','D','E','F','G','H'].map((row, rowIndex) => (
             <React.Fragment key={row}>
-              <b className="pt-2 text-center text-xs">{row}</b>
+              <b className="flex items-center justify-center text-[11px] font-semibold text-[var(--text-faint)]">{row}</b>
               {wells.slice(rowIndex * 12, rowIndex * 12 + 12).map(well => {
                 const assignment = plate.wells[well];
                 const index = assignment ? design.conditions.findIndex(item => item.id === assignment.conditionId) : -1;
@@ -880,12 +880,12 @@ function PlateEditor({
                   ? `Well ${well} — ${plate.name || 'Unnamed plate'}\nC${index + 1} ${cond.experiment}\n${[cond.strain, cond.media, cond.transformingDNA].filter(v => v.trim()).join(' · ')}\nReplicate R${reps.get(`${plate.id}:${well}`)} · assignment #${assignment.assignmentOrder}`
                   : `Well ${well} — ${plate.name || 'Unnamed plate'}\nUnassigned — click with a condition selected to assign`;
                 return (
-                  <Tooltip key={well} className="h-10 w-full" content={tip}>
+                  <Tooltip key={well} className="h-11 w-full" content={tip}>
                     <button
                       role="gridcell"
                       aria-label={label}
                       id={`plate-well-${plate.id}-${well}`}
-                      className="h-full w-full rounded border text-xs font-semibold focus-visible:outline-2 focus-visible:outline-[var(--accent-500)] transition-colors"
+                      className="h-full w-full rounded-md border text-[11px] leading-tight font-semibold transition-all hover:ring-2 hover:ring-[var(--accent-400)] focus-visible:outline-2 focus-visible:outline-[var(--accent-500)]"
                       style={assignment ? { backgroundColor: conditionColor(design.conditions[index]?.colorIndex ?? 0), color: 'white', borderColor: 'transparent' } : { borderColor: 'var(--border)' }}
                       onClick={event => { if (event.detail > 0) setDetailWell(well); needCondition() && apply(assignWell(design, plate.id, well, condition!.id)); }}
                       onKeyDown={event => onKey(event, well)}
@@ -894,10 +894,10 @@ function PlateEditor({
                       {assignment ? (
                         <>
                           C{index + 1}<br />
-                          R{reps.get(`${plate.id}:${well}`)}
+                          <span className="text-[10px] opacity-90">R{reps.get(`${plate.id}:${well}`)}</span>
                         </>
                       ) : (
-                        well
+                        <span className="font-medium text-[var(--text-faint)]">{well}</span>
                       )}
                     </button>
                   </Tooltip>
@@ -915,7 +915,7 @@ function PlateEditor({
         {detailAssignment && detailCondition ? (
           <div className="space-y-2">
             <div className="flex items-center gap-2">
-              <span className="inline-block h-3 w-3 rounded" style={{ backgroundColor: conditionColor(detailCondition.colorIndex) }} aria-hidden="true" />
+              <span className="inline-block h-3 w-3 rounded-sm ring-1 ring-inset ring-black/10 dark:ring-white/10" style={{ backgroundColor: conditionColor(detailCondition.colorIndex) }} aria-hidden="true" />
               <span className="font-medium text-[var(--text)]">C{detailConditionIndex + 1} · {detailCondition.experiment}</span>
             </div>
             <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">

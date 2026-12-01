@@ -13,7 +13,7 @@ Read this first (referenced from `AGENTS.md`). Checked = done and verified on `f
 
 - [x] Help & Learning rework (Natascha's feedback) — done run 41 (H1): the sidebar bottom is now a single "Help & Learning" entry opening one consolidated panel (`HelpCenter.tsx`) with searchable step-by-step sections, plus quick actions inside the panel for the guided tour (`Tutorial.tsx`), the Guide (`GuideAssistant.tsx`, dynamic-only as before), the changelog, and the issue link. Esc closes and focus returns (useModalDialog); `?` reopens it (H3).
 - [ ] Evaluate Natascha's suggestion: make Help & Learning a sub-selection of Project Viewers instead of the sidebar bottom. (Evaluated run 41 / m0134: skipped — it would change the navigation + persistence model in `navigation.ts` / `lims:activeView`; the consolidated sidebar panel from H1 covers the need.)
-- [ ] Plate Design visual polish without changing how it works (`PlateDesignWorkspace.tsx`).
+- [x] Plate Design visual polish without changing how it works (`PlateDesignWorkspace.tsx`) — done run 41 (H2): larger wells/labels (44px cols, h-11, 11px leading-tight), faint semibold axis headers, hover ring on wells, hover bg + rounded-md + transition on navigator/palette cards, ringed condition chips, softer badge text. Class-only changes via existing CSS tokens — no hex/semantic color changes (guard diff empty), no interaction, data, or layout-structure changes.
 - [ ] Small researcher-focused interactivity that doesn't change usage: side-by-side compare layout option, viz micro-interactions (crosshair exists), data provenance/tracing affordances, light customizability (density, chart presets). Semantic viz colors stay byte-identical (guard: `tmp/phase25/semantic-baseline.txt`).
 
 ## Ops / hygiene
