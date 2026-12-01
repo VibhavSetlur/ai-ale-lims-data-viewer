@@ -39,3 +39,9 @@ Read this first (referenced from `AGENTS.md`). Checked = done and verified on `f
 - [ ] USER: open PR adding kind/aiale-viewer.json as plugins/aiale-viewer.json in kbaseincubator/kb2-kind-singleuser, then `kind install aiale-viewer`
 - [ ] David: Monday update on robust app deployments; test account for devtools cookie inspection
 - [ ] Before any release: full `npm run build` gate (skipped during fast iterations per m0091)
+
+## Approvals (new UI sign-off, m0176)
+
+- [ ] Review package for Chris Henry + Natascha Spahr: live viewer on poplar at http://127.0.0.1:4096 (server must be running, recipe in Ops section), fresh screenshot set (workspace tmp/phase28/shots, tmp/phase25), one-page "what changed" summary (Phase 1 IA reorg, Phase 2 UI, 2.5 viewer enrichment, 2.6 perf/cache + export presets, 2.7 layout fixes + V1 replace behavior + V2 instant loads, Phase 3 partly: snapshot popover + manual full view + kind/ package), and this TODO.md.
+- [ ] Sender = user. Collect feedback from both; fix rounds land on feat/ui-reorg-phase1 with the usual checks. No deploy/release until BOTH approve.
+- [ ] KIND deployment still needs David: PR merge of plugins/aiale-viewer.json, test account, his Monday deployment update (see Phase 3 section above).
