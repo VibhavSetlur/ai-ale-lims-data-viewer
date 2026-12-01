@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import dynamic from 'next/dynamic';
 import { fetchData, IS_STATIC, BASE_PATH } from '../lib/dataSource';
-import { getDataMode, onDataModeChange, defaultDataMode, type DataMode } from '../lib/dataMode';
+import { getDataMode, setDataMode, getApprovedUser, setApprovedUser, onDataModeChange, validateApproval, defaultDataMode, type DataMode } from '../lib/dataMode';
 import { DEPLOYMENT_CHANNELS, type BuildInfo, type DeploymentChannel } from '../lib/buildInfo';
 import { releaseNotes } from '../lib/releaseNotes';
 import { PROJECT_TITLE, migrateActiveView, restoreActiveView, navigationSections, type ActiveView, type MutationTab } from '../lib/navigation';
@@ -19,6 +19,7 @@ import { twMerge } from "tailwind-merge";
 import HelpCenter from './HelpCenter';
 import Tutorial, { type TourStep } from './Tutorial';
 import type { GuideAction } from './GuideAssistant';
+import { useModalDialog } from './viewers/useModalDialog';
 
 function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -132,11 +133,14 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
   // mutationExplorerEpoch so viewers refetch through the mapped URLs on a switch.
   const [dataMode, setDataModeState] = useState<DataMode>(() => defaultDataMode());
   const [dataModeEpoch, setDataModeEpoch] = useState(0);
+  const [approvedUser, setApprovedUserState] = useState<string | null>(null);
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- Hydrates the persisted mode after mount (SSR-safe init above).
     setDataModeState(getDataMode());
+    setApprovedUserState(getApprovedUser());
     const unsubscribe = onDataModeChange(() => {
       setDataModeState(getDataMode());
+      setApprovedUserState(getApprovedUser());
       setDataModeEpoch(epoch => epoch + 1);
     });
     return unsubscribe;
@@ -415,6 +419,57 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
     return () => document.removeEventListener('mousedown', handler);
   }, [showChangesPanel]);
 
+  // Snapshot popover + full-view approve dialog (E34/m0139 manual workaround).
+  // Esc/focus contract rides useModalDialog; outside-click close mirrors the
+  // mirror/version popovers above.
+  const [showSnapshot, setShowSnapshot] = useState(false);
+  const snapshotRef = useRef<HTMLDivElement>(null);
+  const [showApprove, setShowApprove] = useState(false);
+  const [approveName, setApproveName] = useState('');
+  const [approveError, setApproveError] = useState<string | null>(null);
+  const [healthInfo, setHealthInfo] = useState<{ driver?: string; bytes?: number } | null>(null);
+  useModalDialog(showSnapshot, () => setShowSnapshot(false));
+  useModalDialog(showApprove, () => setShowApprove(false));
+  useEffect(() => {
+    if (!showSnapshot) return;
+    const handler = (e: MouseEvent) => {
+      if (snapshotRef.current && !snapshotRef.current.contains(e.target as Node)) setShowSnapshot(false);
+    };
+    document.addEventListener('mousedown', handler);
+    return () => document.removeEventListener('mousedown', handler);
+  }, [showSnapshot]);
+  // Dynamic-only: db driver + bytes for the snapshot popover, from /api/health.
+  useEffect(() => {
+    if (IS_STATIC) return;
+    let cancelled = false;
+    fetchData('/api/health')
+      .then(async r => (r.ok ? r.json() : null))
+      .then(j => {
+        if (!cancelled && j && j.db) setHealthInfo({ driver: j.db.driver, bytes: j.db.size_bytes });
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, []);
+
+  const openApprove = () => {
+    setApproveError(null);
+    setShowSnapshot(false);
+    setShowApprove(true);
+  };
+  const approve = () => {
+    const result = validateApproval(approveName, APPROVED_USERS);
+    if (!result.ok) {
+      // The approved list is never revealed — the only failure signal is this line.
+      setApproveError('Username is not on the approved list.');
+      return;
+    }
+    setApprovedUser(result.as);
+    setDataMode('full'); // dispatches the mode event -> epoch bump -> refetch
+    setShowApprove(false);
+    setApproveName('');
+    setApproveError(null);
+  };
+
   useEffect(() => {
     if (!showChangesPanel || !IS_STATIC) return;
     let cancelled = false;
@@ -507,6 +562,8 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
   const totalRows = useMemo(() => tables.reduce((acc, t) => acc + (t.rowCount || 0), 0), [tables]);
   const manifestFiles = manifestInfo?.files ?? {};
   const dataVersion = mirrorInfo?.snapshot_at || mirrorInfo?.mtime;
+  // Snapshot button label: mirror snapshot time, falling back to the static manifest date.
+  const snapshotDate = dataVersion || manifestInfo?.snapshot?.at || manifestInfo?.generatedAt;
 
   return (
     <div className="flex flex-col h-full w-full">
@@ -577,6 +634,61 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
               ? `Signed in as ${kbaseIdentity.user} · ${viewerMode === 'full' ? 'full view' : 'public view'}`
               : 'Public view'}
           </span>
+          {/* Data mode chip + snapshot popover (E34/m0139 manual full-view workaround) */}
+          <span
+            role="status"
+            className="lims-toolbtn cursor-default"
+            data-mode={dataMode}
+            title={dataMode === 'full' ? 'Full view — live LIMS database via /api/*' : 'Public view — prebaked snapshot (data/*.json)'}
+          >
+            {dataMode === 'full' ? 'Full' : 'Public'}
+          </span>
+          <div className="relative" ref={snapshotRef}>
+            <button
+              onClick={() => setShowSnapshot(s => !s)}
+              className="lims-toolbtn"
+              data-on={showSnapshot}
+              aria-haspopup="dialog"
+              aria-expanded={showSnapshot}
+              title="Data snapshot and view mode"
+            >
+              <Clock className="w-3.5 h-3.5 text-[var(--text-faint)]" />
+              <span className="text-[11px] font-medium text-[var(--text-soft)] tabular-nums">Snapshot {formatSnapshot(snapshotDate)}</span>
+            </button>
+            {showSnapshot && (
+              <div role="dialog" aria-modal="true" aria-label="Data snapshot" className="absolute right-0 top-full mt-1 w-80 bg-[var(--surface)] rounded-lg border border-[var(--border)] z-50 p-3 text-[11.5px] text-[var(--text)] lims-popover">
+                <h3 className="text-xs font-semibold text-[var(--text)] mb-2">Data snapshot</h3>
+                <div className="space-y-1">
+                  <div className="break-all"><span className="text-[var(--text-soft)]">Dataset:</span> <span className="lims-id">{IS_STATIC ? (manifestInfo?.source || 'prebaked static snapshot') : (mirrorInfo?.path || 'live LIMS mirror')}</span></div>
+                  <div><span className="text-[var(--text-soft)]">Snapshot:</span> <span className="lims-id tabular-nums">{formatSnapshot(snapshotDate)}</span></div>
+                  {!IS_STATIC && healthInfo && (
+                    <div><span className="text-[var(--text-soft)]">Database:</span> <span className="lims-id">{healthInfo.driver}{typeof healthInfo.bytes === 'number' ? ` · ${(healthInfo.bytes / 1048576).toFixed(1)} MB` : ''}</span></div>
+                  )}
+                  <div><span className="text-[var(--text-soft)]">Mode:</span> <span className="font-semibold">{dataMode === 'full' ? 'Full' : 'Public'}</span></div>
+                </div>
+                <div className="mt-2 pt-2 border-t border-[var(--border)]">
+                  <div className="lims-label mb-1">Full view</div>
+                  {dataMode === 'full' ? (
+                    <div className="space-y-1.5">
+                      <p className="text-[11px] text-[var(--text-soft)]">Full view active{approvedUser ? ` as ${approvedUser}` : ''}.</p>
+                      <button type="button" className="lims-btn lims-btn-ghost w-full justify-center" onClick={() => { setDataMode('trim'); setShowSnapshot(false); }}>Switch to public view</button>
+                    </div>
+                  ) : approvedUser ? (
+                    <div className="space-y-1.5">
+                      <p className="text-[11px] text-[var(--text-soft)]">Public view active — approved as {approvedUser}.</p>
+                      <button type="button" className="lims-btn lims-btn-primary w-full justify-center" onClick={() => { setDataMode('full'); setShowSnapshot(false); }}>Resume full view as {approvedUser}</button>
+                    </div>
+                  ) : (
+                    <div className="space-y-1.5">
+                      <p className="text-[11px] text-[var(--text-soft)]">Public view active — prebaked snapshot.</p>
+                      <button type="button" className="lims-btn lims-btn-primary w-full justify-center" onClick={openApprove}>Full view…</button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
           {/* System status cluster — quiet, right-aligned metadata */}
           <div className="hidden md:flex items-center gap-1.5 mr-1">
             <div className="relative" ref={dbSwitcherRef}>
@@ -922,6 +1034,34 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
                   ))}
                 </div>
               </section>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showApprove && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/45 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="Approve full view">
+          <div className="w-full max-w-sm bg-[var(--surface)] rounded-xl border border-[var(--border)] p-4 text-[12px] text-[var(--text)]" style={{ boxShadow: 'var(--shadow-md)' }}>
+            <h2 className="text-[14px] font-semibold text-[var(--text)] mb-1">Approve full view</h2>
+            <p className="text-[11px] text-[var(--text-soft)] mb-3">Enter a KBase username on the approved list to switch this browser to the full live dataset. The list itself is never shown.</p>
+            <input
+              type="text"
+              value={approveName}
+              onChange={e => { setApproveName(e.target.value); setApproveError(null); }}
+              onKeyDown={e => { if (e.key === 'Enter') approve(); }}
+              placeholder="KBase username"
+              aria-label="KBase username"
+              autoFocus
+              className="lims-input w-full mb-2"
+            />
+            {approveError && (
+              <div className="flex items-center gap-1.5 text-xs text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-900/20 px-2 py-1.5 rounded mb-2" role="alert">
+                <AlertCircle className="w-3.5 h-3.5 shrink-0" /><span>{approveError}</span>
+              </div>
+            )}
+            <div className="flex gap-2 justify-end">
+              <button type="button" className="lims-btn lims-btn-ghost" onClick={() => setShowApprove(false)}>Cancel</button>
+              <button type="button" className="lims-btn lims-btn-primary" onClick={approve}>Approve</button>
             </div>
           </div>
         </div>
