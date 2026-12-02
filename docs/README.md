@@ -48,9 +48,13 @@ ops/data-refresh.sh --profile trimmed --source /path/to/mirror.db
 ops/data-refresh.sh --profile full --source /path/to/full-mirror.db
 ops/validate.py --profile trimmed
 ops/validate.py --profile full
+# after restarting a dynamic viewer on the refreshed DB, re-bake its viewer artifacts:
+ops/data-refresh.sh --profile full --bake-only --base http://127.0.0.1:4096
 ```
 
-`data-refresh.sh` accepts `--profile trimmed|full`, optional `--source PATH`, and `--help`. It rejects unknown profiles and options. The trimmed default is the canonical path above. Full has no default source. Refresh archives the old destination before replacement and invokes `validate.py` on the selected profile.
+`data-refresh.sh` accepts `--profile trimmed|full`, optional `--source PATH`, `--base URL`, `--bake-only`, and `--help`. It rejects unknown profiles and options. The trimmed default is the canonical path above. Full has no default source. Refresh archives the old destination before replacement and invokes `validate.py` on the selected profile.
+
+Two surfaces carry viewer data and must be refreshed together. The database tables come from `data/<profile>.db` (the live `/api/*` routes in full mode, re-paged under `public/db` for the httpvfs table browser), and the tab viewers in public/trim mode come from the prebaked `public/data/*.json`. A DB refresh alone leaves both viewer surfaces on the old data, and a running server keeps its old DB inode open, so a dynamic viewer (e.g. the 4096 dev server) must be restarted on the new DB before baking. `--bake-only --base URL` therefore re-prepares `public/db` (`prepare-httpvfs-db.sh`), verifies the server at URL is serving exactly the refreshed DB (`verify-server-source.py`, fail-closed), re-bakes `public/data` (`prebake.mjs`), prunes top-level baked files the new manifest no longer references, and re-validates the profile. `--base` on a normal refresh runs the same bake after the DB copy. The script never starts or restarts a server.
 
 ## 5. Targets and release commands
 
