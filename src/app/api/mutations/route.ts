@@ -4,13 +4,14 @@ import { cachedViewerPayload } from '../_shared/payloadCache';
 import {
   buildSamplesSql, MUTATIONS_SQL, EXPERIMENT_SCOPE_SQL, buildAllExperimentsSql,
   REGISTRY_COUNTS_SQL, OD_MEASUREMENTS_SQL, ROBOTIC_OD_SQL, COPY_NUMBERS_SQL,
+  buildSampleRegistriesSql, REGISTRY_REFERENCES_SQL,
 } from './_lib/sql';
 import {
   assembleMutationDataset,
   type SeqSampleRow, type MutationRawRow, type RegistrySummary,
   type OdMeasurementRow, type RoboticOdRow, type CopyNumberRow,
 } from './_lib/aggregate';
-export type { MutationSample, MutationRow, MutationDetail, RegistrySummary, MutationDataset } from './_lib/aggregate';
+export type { MutationSample, MutationRow, MutationDetail, RegistrySummary, MutationDataset, CoordinateReferenceKey, CoordinateReferenceSpec } from './_lib/aggregate';
 
 /* ---------- Route ---------- */
 
@@ -144,16 +145,25 @@ async function produceMutations(req: NextRequest) {
       + (experimentFilter ? ` AND (${EXPERIMENT_SCOPE_SQL})` : '')
       + ((selectedRegistry && !usePerSampleRegistry) ? ' AND "Breseq_registry_ID" = ?' : '');
 
-    const [sampleRows, mutRows, allExperiments, odRows, curveRows, cnRows] = await Promise.all([
+    // gh issue #19 A1/A2: every breseq run each sample has calls in (NOT
+    // registry-scoped, so all runs stay visible/selectable) plus the reference
+    // genome per run from Breseq_registry. Both are carried additively.
+    const sampleRegistrySql = buildSampleRegistriesSql(!!experimentFilter);
+    const sampleRegistryParams: (string | number | null)[] = experimentFilter ? [experimentFilter, experimentFilter] : [];
+
+    const [sampleRows, mutRows, allExperiments, odRows, curveRows, cnRows, sampleRegistryRows, registryRefs] = await Promise.all([
       runQuery<SeqSampleRow>(sampleSql, sampleParams),
       runQuery<MutationRawRow>(mutSql, mutParams),
       runQuery<{ name: string }>(buildAllExperimentsSql(hasBarcodeTable)),
       runQuery<{ seq_sample: string; od_type: string; od_source: string }>(OD_MEASUREMENTS_SQL),
       runQuery<{ sample_name: string; transfer: number | null; reading: string | null; od: number | null; timepoint: number | null; datetime: string | null }>(ROBOTIC_OD_SQL),
       runQuery<{ seq_sample: string; region_name: string | null; region_cn: number | null }>(COPY_NUMBERS_SQL),
+      runQuery<{ seq_sample: string; breseq_registry_id: string; n: number }>(sampleRegistrySql, sampleRegistryParams),
+      runQuery<{ id: string; reference: string | null }>(REGISTRY_REFERENCES_SQL),
     ]);
     const dataset = await assembleMutationDataset({
       sampleRows, mutRows, allExperiments, odRows, curveRows, cnRows, registries, selectedRegistry, usePerSampleRegistry, warnings,
+      sampleRegistryRows, registryRefs,
     });
     return NextResponse.json(dataset);
   } catch (e) {

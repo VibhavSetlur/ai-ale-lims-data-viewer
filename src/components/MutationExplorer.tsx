@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import {
   CheckSquare, Square, Search, X, AlertCircle, FlaskConical, GitCompare, RefreshCw,
   ArrowUpDown, ArrowUp, ArrowDown, ArrowRight, Filter, Download, Info,
@@ -22,6 +22,10 @@ import { useDebouncedValue } from './viewers/useDebouncedValue';
 import { useSlowLoad } from './viewers/useSlowLoad';
 import Collapsible from './viewers/Collapsible';
 import { useModalDialog } from './viewers/useModalDialog';
+import {
+  COORDINATE_REFERENCES, DEFAULT_COORDINATE_REFERENCE, pickCoordinate,
+  type CoordinateReferenceKey,
+} from '../lib/coordinateRefs';
 import type { FigureSpec } from '../lib/figureSpec';
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
@@ -43,6 +47,10 @@ interface MutationSample {
   has_barcodes?: boolean;
   verab_combinations?: number;
   breseq_registry_id?: string;
+  // gh issue #19 A1: ALL breseq runs this sample has mutation calls in
+  // (additive; breseq_registry_id remains the dominant/scoped run, used by the
+  // cross-run compare guard).
+  breseq_registry_ids?: string[];
   selection_note?: string;
   growth_curve?: { t: number; od: number }[];
   growth_curve_source?: {
@@ -65,6 +73,23 @@ function seqorderVals(s: MutationSample): string[] {
   for (const v of s.seqorders ?? []) if (v) set.add(v);
   if (s.seqorder) set.add(s.seqorder);
   return [...set];
+}
+
+// gh issue #19 A1: every breseq run a sample has mutation calls in — the union
+// of the additive breseq_registry_ids with the dominant breseq_registry_id, so
+// payloads predating the additive field still behave.
+function sampleRuns(s: MutationSample): string[] {
+  const set = new Set<string>();
+  for (const v of s.breseq_registry_ids ?? []) if (v) set.add(v);
+  if (s.breseq_registry_id) set.add(s.breseq_registry_id);
+  return [...set];
+}
+
+// gh issue #19 A2: reference genome name(s) for the sample's run(s), looked up
+// in the dataset's registryReferences envelope (raw strings like
+// 'ADP1_Neidle_CDM.gbk'); falls back to the run id when no reference is known.
+function sampleReferences(s: MutationSample, registryReferences?: Record<string, string | null>): string[] {
+  return sampleRuns(s).map(r => registryReferences?.[r] ?? r);
 }
 
 // Rich structural detail for the Comparative-view mutation popup. Mirrors the
@@ -93,6 +118,19 @@ interface MutationDetail {
   genes_inactivated?: string;
   genes_overlapping?: string;
   genes_promoter?: string;
+  // gh issue #19 B1/B2 additive detail fields (curated gene names + remapped
+  // ncbi/neidle coordinate systems), carried alongside the native columns.
+  gene_name_curated?: string;
+  ncbi_gene_name?: string;
+  neidle_gene_name?: string;
+  ncbi_seq_id?: string;
+  ncbi_position?: number;
+  ncbi_position_start?: number;
+  ncbi_position_end?: number;
+  neidle_seq_id?: string;
+  neidle_position?: number;
+  neidle_position_start?: number;
+  neidle_position_end?: number;
 }
 
 interface MutationRow {
@@ -129,6 +167,12 @@ interface MutationDataset {
   experiments?: string[];
   registries?: RegistrySummary[];
   selectedRegistry?: string | null;
+  // gh issue #19 A2: breseq run id -> reference genome (raw registry string).
+  registryReferences?: Record<string, string | null>;
+  // gh issue #19 B2: coordinate reference systems carried in each row's detail
+  // plus the default the UI coordinate menu starts on.
+  coordinateReferences?: readonly { key: CoordinateReferenceKey; label: string }[];
+  defaultCoordinateReference?: CoordinateReferenceKey;
   warnings?: string[];
   stats?: {
     sampleCount: number;
@@ -171,6 +215,7 @@ type CompareFilters = {
   groupOrder: string[]; // ordered, enabled column grouping levels (see GROUP_LEVELS)
   selectedMutations: string[]; // serialized Set of MutationRow.id the user checked for the compare-subset
   compareMutationsOnly: boolean; // when true, render only the checked subset
+  coordRef?: CoordinateReferenceKey; // gh issue #19 B2: displayed coordinate reference (default ncbi)
 };
 
 // Column grouping levels the biologist can pick from for the Comparative View.
@@ -506,6 +551,9 @@ export default function MutationExplorer({ initialTab, showInternalTabs = true, 
   const [loading, setLoading] = useState(true);
   const loadEpoch = useRef(0);
   const [error, setError] = useState<string | null>(null);
+  // gh issue #19 A3: set when a compare navigation was blocked because the
+  // selection spans more than one breseq run.
+  const [compareError, setCompareError] = useState<string | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [selectionHydrated, setSelectionHydrated] = useState(false);
   const [search, setSearch] = useState('');
@@ -608,6 +656,31 @@ export default function MutationExplorer({ initialTab, showInternalTabs = true, 
     return () => { ++loadEpoch.current; };
   }, [experiment, registry, dataModeEpoch]);
 
+  // gh issue #19 A3: cross-run compare guard. The effective run of a selected
+  // sample is its (registry-scoped) breseq_registry_id; when the selection
+  // spans more than one distinct breseq run, block BOTH the Compare button and
+  // the Compare Mutations tab with an error naming the runs.
+  const selectedRuns = useMemo(() => {
+    if (!data) return [] as string[];
+    const byId = new Map(data.samples.map(s => [s.id, s] as const));
+    const runs = new Set<string>();
+    for (const id of selected) {
+      const s = byId.get(id);
+      if (!s) continue;
+      const r = s.breseq_registry_id ?? s.breseq_registry_ids?.[0];
+      if (r) runs.add(r);
+    }
+    return [...runs].sort();
+  }, [data, selected]);
+  const goCompare = useCallback(() => {
+    if (selectedRuns.length > 1) {
+      setCompareError(`Cannot compare mutations across different breseq runs: ${selectedRuns.join(', ')}. Select samples from a single breseq run, or pin one run with the Registry selector.`);
+      return;
+    }
+    setCompareError(null);
+    setTab('compare');
+  }, [selectedRuns]);
+
   // Changing the experiment also resets the registry: the set of available
   // registries differs by experiment, so a stale pin would silently fall back
   // to the modal-registry warning every time.
@@ -638,7 +711,7 @@ export default function MutationExplorer({ initialTab, showInternalTabs = true, 
             Sample Selection
             <span className="ml-1.5 px-1.5 py-0.5 rounded text-[10px] bg-[var(--surface-3)] text-[var(--text-soft)] tabular-nums">{data?.samples.length ?? 0}</span>
           </TabButton>
-          <TabButton active={tab === 'compare'} onClick={() => setTab('compare')} icon={<GitCompare className="w-3.5 h-3.5" />} tour="tab-compare">
+          <TabButton active={tab === 'compare'} onClick={goCompare} icon={<GitCompare className="w-3.5 h-3.5" />} tour="tab-compare">
             Compare Mutations
             <span className={cn(
               "ml-1.5 px-1.5 py-0.5 rounded text-[10px] tabular-nums",
@@ -722,7 +795,7 @@ export default function MutationExplorer({ initialTab, showInternalTabs = true, 
             </button>
           )}
           {tab === 'samples' && selected.size > 0 && (
-            <button onClick={() => setTab('compare')} className="lims-btn lims-btn-primary" title="Compare the selected samples">
+            <button onClick={goCompare} className="lims-btn lims-btn-primary" title="Compare the selected samples">
               Compare {selected.size} →
             </button>
           )}
@@ -774,6 +847,9 @@ export default function MutationExplorer({ initialTab, showInternalTabs = true, 
       )}
 
       {error && <Notice tone="warn" title="Could not load mutation dataset." text={`${error} Pulled from the Mutations table in the configured LIMS database. Check that SQLITE_PATH / MYSQL_URL points at the mirror containing the breseq calls.`} onRetry={() => load(experiment, registry)} />}
+      {compareError && (
+        <Notice tone="warn" state="error" title="Cannot compare across breseq runs" text={compareError} onClearFilters={() => setCompareError(null)} actionLabel="Dismiss" />
+      )}
       {/* Coverage notes collapse to a one-line summary + count chip by default so
           the sample list keeps priority; expanding reveals the full notice (content
           preserved, never removed — m0001). Component state only, no storage write. */}
@@ -829,8 +905,9 @@ export default function MutationExplorer({ initialTab, showInternalTabs = true, 
             search={search}
             setSearch={setSearch}
             loading={loading}
-            onCompareSelected={() => setTab('compare')}
+            onCompareSelected={goCompare}
             hasBarcodes={data?.stats?.hasBarcodes === true}
+            registryReferences={data?.registryReferences}
           />
         </div>
         <div className={cn('flex-1 min-h-0 flex flex-col', !loading && tab === 'compare' ? '' : 'hidden')}>
@@ -944,13 +1021,14 @@ function ChipRow({
 }
 
 function SampleSelectionPanel({
-  samples, mutations, selected, setSelected, search, setSearch, loading, onCompareSelected, hasBarcodes,
+  samples, mutations, selected, setSelected, search, setSearch, loading, onCompareSelected, hasBarcodes, registryReferences,
 }: {
   samples: MutationSample[]; mutations: MutationRow[];
   selected: Set<string>; setSelected: (s: Set<string>) => void;
   search: string; setSearch: (s: string) => void; loading: boolean;
   onCompareSelected: () => void;
   hasBarcodes: boolean;
+  registryReferences?: Record<string, string | null>; // gh issue #19 A2: run id -> reference genome
 }) {
   const [filters, setFilters] = useState<SampleFilters>(EMPTY_SAMPLE_FILTERS);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
@@ -1065,6 +1143,12 @@ function SampleSelectionPanel({
           if (!seqorderVals(s).some(v => sel[k].has(v))) return false;
           continue;
         }
+        // gh issue #19 A1: a sample matches a breseq-run chip when ANY of its
+        // runs is selected (a sample can have calls in several runs).
+        if (k === 'breseq_registry_id') {
+          if (!sampleRuns(s).some(v => sel[k].has(v))) return false;
+          continue;
+        }
         if (!sel[k].has(fieldVal(s, k))) return false;
       }
       return true;
@@ -1075,6 +1159,11 @@ function SampleSelectionPanel({
         if (!matchesExcept(s, k)) continue;
         if (k === 'seqorder') {
           for (const v of seqorderVals(s)) counts.set(v, (counts.get(v) ?? 0) + 1);
+          continue;
+        }
+        // gh issue #19 A1: count EVERY run the sample has calls in.
+        if (k === 'breseq_registry_id') {
+          for (const v of sampleRuns(s)) counts.set(v, (counts.get(v) ?? 0) + 1);
           continue;
         }
         const v = fieldVal(s, k);
@@ -1117,7 +1206,7 @@ function SampleSelectionPanel({
     return sorted.filter(s => {
       if (filters.selectedOnly && !selected.has(s.id)) return false;
       if (chipSet.experiment.size > 0 && !chipSet.experiment.has(s.experiment)) return false;
-      if (chipSet.breseq_registry_id.size > 0 && !chipSet.breseq_registry_id.has(s.breseq_registry_id ?? '')) return false;
+      if (chipSet.breseq_registry_id.size > 0 && !sampleRuns(s).some(r => chipSet.breseq_registry_id.has(r))) return false;
       if (chipSet.replicate.size > 0 && !chipSet.replicate.has(s.replicate ?? '')) return false;
       if (chipSet.donor_dna.size > 0 && !chipSet.donor_dna.has(s.donor_dna ?? '')) return false;
       if (chipSet.strain.size > 0 && !chipSet.strain.has(s.strain ?? '')) return false;
@@ -1127,7 +1216,7 @@ function SampleSelectionPanel({
       if (filters.transferMin !== null && (s.transfer ?? -Infinity) < filters.transferMin) return false;
       if (filters.transferMax !== null && (s.transfer ?? Infinity) > filters.transferMax) return false;
       if (q) {
-        const hay = `${s.name} ${s.experiment} ${s.breseq_registry_id ?? ''} ${s.strain ?? ''} ${s.donor_dna ?? ''} ${s.condition ?? ''} ${s.replicate ?? ''} ${seqorderVals(s).join(' ')} ${s.has_barcodes ? 'verAB barcode' : ''}`.toLowerCase();
+        const hay = `${s.name} ${s.experiment} ${sampleRuns(s).join(' ')} ${registryReferences ? sampleReferences(s, registryReferences).join(' ') : ''} ${s.strain ?? ''} ${s.donor_dna ?? ''} ${s.condition ?? ''} ${s.replicate ?? ''} ${seqorderVals(s).join(' ')} ${s.has_barcodes ? 'verAB barcode' : ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -1385,6 +1474,7 @@ function SampleSelectionPanel({
               <th className="px-2 py-1.5 font-semibold">Sample</th>
               <th className="px-2 py-1.5 font-semibold">Experiment</th>
               <th className="px-2 py-1.5 font-semibold">Breseq run</th>
+              <th className="px-2 py-1.5 font-semibold" title="Reference genome of the sample's breseq run(s), from Breseq_registry.reference (gh issue #19 A2)">Reference genome</th>
               <th className="px-2 py-1.5 font-semibold">Replicate</th>
               <th className="px-2 py-1.5 font-semibold">Donor DNA</th>
               <th className="px-2 py-1.5 font-semibold">Strain</th>
@@ -1400,7 +1490,7 @@ function SampleSelectionPanel({
           <tbody>
             {loading && (
               slowLoad ? (
-                <tr><td colSpan={hasBarcodes ? 12 : 11}>
+                <tr><td colSpan={hasBarcodes ? 13 : 12}>
                   <div className="p-3"><ProgressBar label="Loading mutation samples — taking longer than usual" /></div>
                 </td></tr>
               ) : (
@@ -1408,7 +1498,7 @@ function SampleSelectionPanel({
                 // shape while loading instead of collapsing to one spinner cell.
                 Array.from({ length: 8 }, (_, row) => (
                   <tr key={row} aria-hidden="true">
-                    {Array.from({ length: hasBarcodes ? 12 : 11 }, (_, col) => (
+                    {Array.from({ length: hasBarcodes ? 13 : 12 }, (_, col) => (
                       <td key={col} className="px-2 py-2.5"><div className="h-3 w-24 max-w-full rounded bg-[var(--surface-3)] motion-safe:animate-pulse" /></td>
                     ))}
                   </tr>
@@ -1416,7 +1506,7 @@ function SampleSelectionPanel({
               )
             )}
             {!loading && filtered.length === 0 && (
-              <tr><td colSpan={hasBarcodes ? 12 : 11}>
+              <tr><td colSpan={hasBarcodes ? 13 : 12}>
                 <Notice state={samples.length === 0 ? 'source-empty' : 'filtered-empty'} title={samples.length === 0 ? 'No mutation samples available.' : 'No samples match the current filters'} text={samples.length === 0 ? 'The loaded snapshot contains no samples for this experiment and registry. Missing data does not indicate biological absence.' : 'Clear search, selected-only, transfer, and chip filters to restore the loaded samples.'} onClearFilters={samples.length > 0 ? () => { clearAllFilters(); setSearch(''); } : undefined} />
               </td></tr>
             )}
@@ -1441,7 +1531,7 @@ function SampleSelectionPanel({
                             : <Square className="w-3.5 h-3.5 text-[var(--text-faint)]" />}
                       </button>
                     </td>
-                    <td colSpan={hasBarcodes ? 11 : 10} className="px-1 py-1">
+                    <td colSpan={hasBarcodes ? 12 : 11} className="px-1 py-1">
                       <button
                         onClick={() => toggleCollapse(group.key)}
                         className="flex items-center gap-1 font-semibold hover:text-[var(--text)]"
@@ -1474,7 +1564,7 @@ function SampleSelectionPanel({
                           <Tooltip content={[
                             s.name,
                             `experiment: ${s.experiment}`,
-                            `breseq: ${s.breseq_registry_id ?? '—'}`,
+                            `breseq: ${sampleRuns(s).join(', ') || '—'}`,
                             [s.replicate && `replicate ${s.replicate}`, s.strain, s.donor_dna, s.condition].filter(Boolean).join(' · ') || '—',
                             `transfer: ${s.transfer ?? '—'} · mutations: ${muts}`,
                             s.has_barcodes ? `verAB combos: ${s.verab_combinations ?? 0}` : 'no verAB barcodes',
@@ -1495,7 +1585,8 @@ function SampleSelectionPanel({
                           )}
                         </td>
                         <td className="px-2 py-1 text-[var(--text-soft)]">{s.experiment}</td>
-                        <td className="px-2 py-1 font-mono text-[var(--text-soft)]">{s.breseq_registry_id ?? ''}</td>
+                        <td className="px-2 py-1 font-mono text-[var(--text-soft)]">{sampleRuns(s).join(', ')}</td>
+                        <td className="px-2 py-1 text-[var(--text-soft)]" title="Breseq_registry.reference for the sample's run(s)">{sampleReferences(s, registryReferences).join(', ')}</td>
                         <td className="px-2 py-1 text-[var(--text-soft)]">{s.replicate ?? ''}</td>
                         <td className="px-2 py-1 text-[var(--text-soft)]">
                           {s.donor_dna ? (
@@ -1620,6 +1711,9 @@ function ComparativePanel({
 }) {
   const [mutFilter, setMutFilter] = useState('');
   const [metricFilter, setMetricFilter] = useState<'all' | 'frequency' | 'copy_number'>('all');
+  // gh issue #19 B2: coordinate reference for the displayed locus (table
+  // position, modal, genome track). Defaults to ncbi per the issue.
+  const [coordRef, setCoordRef] = useState<CoordinateReferenceKey>(DEFAULT_COORDINATE_REFERENCE);
   // Default to the high-signal classes so first-paint isn't a wall of synonymous/intergenic noise.
   const [snpTypes, setSnpTypes] = useState<Set<string>>(new Set(DEFAULT_SNP_TYPES));
   const [minFreq, setMinFreq] = useState(0);
@@ -1691,6 +1785,7 @@ function ComparativePanel({
         if (typeof f.hideEmpty === 'boolean') setHideEmpty(f.hideEmpty);
         if (typeof f.hideEmptySamples === 'boolean') setHideEmptySamples(f.hideEmptySamples);
         if (f.sortKey === null || ['gene','variant','type','position','maxFreq','spread','presence'].includes(f.sortKey as string)) setSortKey(f.sortKey as SortKey);
+        if (f.coordRef === 'original' || f.coordRef === 'ncbi' || f.coordRef === 'neidle') setCoordRef(f.coordRef);
         if (f.sortDir === 'asc' || f.sortDir === 'desc') setSortDir(f.sortDir);
         if (Array.isArray(f.groupOrder)) {
           // Keep only known keys, de-duplicate, preserve the user's order.
@@ -1713,11 +1808,11 @@ function ComparativePanel({
     try {
       const payload: CompareFilters = {
         mutFilter, metricFilter, snpTypes: [...snpTypes], minFreq, minPresence, hideEmpty, hideEmptySamples, sortKey, sortDir, groupOrder,
-        selectedMutations: [...selectedMutations], compareMutationsOnly,
+        selectedMutations: [...selectedMutations], compareMutationsOnly, coordRef,
       };
       localStorage.setItem(COMPARE_FILTERS_KEY, JSON.stringify(payload));
     } catch {}
-  }, [filtersHydrated, mutFilter, metricFilter, snpTypes, minFreq, minPresence, hideEmpty, hideEmptySamples, sortKey, sortDir, groupOrder, selectedMutations, compareMutationsOnly]);
+  }, [filtersHydrated, mutFilter, metricFilter, snpTypes, minFreq, minPresence, hideEmpty, hideEmptySamples, sortKey, sortDir, groupOrder, selectedMutations, compareMutationsOnly, coordRef]);
 
   const toggleSnpType = (t: string) => {
     const next = new Set(snpTypes);
@@ -1808,8 +1903,9 @@ function ComparativePanel({
       if (sortKey === 'type') return dir * a.type.localeCompare(b.type);
       if (sortKey === 'position') {
         // Genome position is a numeric coordinate; missing positions sort to the end regardless of direction.
-        const ap = typeof a.position === 'number' ? a.position : (dir === 1 ? Infinity : -Infinity);
-        const bp = typeof b.position === 'number' ? b.position : (dir === 1 ? Infinity : -Infinity);
+        // gh issue #19 B2: sort by the coordinate of the SELECTED reference (native fallback inside pickCoordinate).
+        const ap = pickCoordinate(a.detail, a.position, coordRef).position ?? (dir === 1 ? Infinity : -Infinity);
+        const bp = pickCoordinate(b.detail, b.position, coordRef).position ?? (dir === 1 ? Infinity : -Infinity);
         if (ap !== bp) return dir * (ap - bp);
         return a.gene.localeCompare(b.gene) || a.variant.localeCompare(b.variant);
       }
@@ -1839,7 +1935,7 @@ function ComparativePanel({
     const rest: MutationRow[] = [];
     for (const m of base) (m.metric === 'copy_number' ? cn : rest).push(m);
     return cn.length ? [...cn, ...rest] : base;
-  }, [filteredMutations, sortKey, sortDir, selectedSamples]);
+  }, [filteredMutations, sortKey, sortDir, selectedSamples, coordRef]);
 
   // Compose the curated-subset filter on TOP of the sorted/filtered list. When
   // compareMutationsOnly is on we render only the rows the user checked (that
@@ -2107,6 +2203,18 @@ function ComparativePanel({
           <option value="all">All metrics</option>
           <option value="frequency">Frequency only</option>
           <option value="copy_number">Copy number only</option>
+        </select>
+        {/* gh issue #19 B2: coordinate-reference menu next to the mutation filter
+            search bar and the metric dropdown. Table position column, the detail
+            modal and the genome track all follow this selection. */}
+        <select
+          value={coordRef}
+          onChange={e => setCoordRef(e.target.value as CoordinateReferenceKey)}
+          aria-label="Coordinate reference"
+          title="Coordinate reference for the displayed locus (table, modal, genome track)"
+          className="text-[12px] border border-[var(--border-strong)] dark:border-[var(--border-strong)] rounded px-2 py-1 bg-[var(--surface)] dark:bg-[var(--surface-2)] dark:text-[var(--text)] outline-none"
+        >
+          {COORDINATE_REFERENCES.map(c => <option key={c.key} value={c.key}>{c.label}</option>)}
         </select>
         <details className="min-w-0 basis-full rounded-md border border-[var(--border)] p-2">
           <summary className="cursor-pointer text-[12px] font-medium">Filters · presence, frequency and empty rows/columns</summary>
@@ -2406,7 +2514,7 @@ function ComparativePanel({
               </th>
               {visibleSamples.map(s => (
                 <th key={s.id} className="border-b border-l border-[var(--border)] dark:border-[var(--border)] px-1.5 py-1 text-[10.5px] font-mono font-normal text-[var(--text-soft)] dark:text-[var(--text-soft)] text-center bg-[var(--surface)] dark:bg-[var(--surface)] whitespace-nowrap">
-                  {s.breseq_registry_id ?? ''}
+                  {sampleRuns(s).join(', ')}
                 </th>
               ))}
             </tr>
@@ -2483,6 +2591,8 @@ function ComparativePanel({
             )}
             {renderedMutations.map(m => {
               const isChecked = selectedMutations.has(m.id);
+              // gh issue #19 B2: displayed locus follows the selected coordinate reference.
+              const coord = pickCoordinate(m.detail, m.position, coordRef);
               // Copy-number rows scale their color by the ROW's own min/max across
               // samples; frequency cells use a fixed 0% to 100% domain.
               const cnRange = m.metric === 'copy_number' ? rowRange(m) : null;
@@ -2525,7 +2635,8 @@ function ComparativePanel({
                       </div>
                       <div className="text-[10px] text-[var(--text-faint)] dark:text-[var(--text-faint)] truncate">
                         {m.type} · {m.metric}
-                        {m.detail?.seq_id ? <span className="ml-1 font-mono text-[var(--text-faint)] dark:text-[var(--text-faint)]">{m.detail.seq_id}</span> : null}
+                        {typeof coord.position === 'number' ? <span className="ml-1 font-mono text-[var(--text-faint)] dark:text-[var(--text-faint)]" title={`position on ${coord.seqId ?? 'reference'} (${coordRef})`}>@{coord.position.toLocaleString()}</span> : null}
+                        {coord.seqId ? <span className="ml-1 font-mono text-[var(--text-faint)] dark:text-[var(--text-faint)]">{coord.seqId}</span> : null}
                         {m.gene_product ? <span className="ml-1 italic text-[var(--text-soft)] dark:text-[var(--text-soft)]">· {m.gene_product}</span> : null}
                       </div>
                     </button>
@@ -2602,6 +2713,7 @@ function ComparativePanel({
           mutation={detailMutation}
           samples={visibleSamples}
           groupOrder={groupOrder}
+          coordRef={coordRef}
           onClose={() => setDetailMutation(null)}
         />
       )}
@@ -4270,15 +4382,20 @@ function ExternalAction({ href, label, title }: { href: string; label: string; t
 }
 
 function MutationDetailModal({
-  mutation, samples, groupOrder, onClose,
+  mutation, samples, groupOrder, coordRef, onClose,
 }: {
   mutation: MutationRow;
   samples: MutationSample[];
   groupOrder: GroupLevelKey[];
+  coordRef: CoordinateReferenceKey; // gh issue #19 B2: displayed coordinate reference
   onClose: () => void;
 }) {
   const d = useMemo(() => mutation.detail ?? {}, [mutation.detail]);
   const snpType = mutation.snp_type ?? mutation.type;
+  // gh issue #19 B2: displayed coordinate follows the selected reference.
+  // pickCoordinate falls back to the native breseq coordinate when a remapped
+  // column is NULL, so no row ever loses its locus.
+  const coord = useMemo(() => pickCoordinate(d, mutation.position, coordRef), [d, mutation.position, coordRef]);
 
   // Close on Esc. Listener is added once per open modal; cheap and responsive.
   // Esc-to-close + focus-into-dialog on open + focus-restore on close
@@ -4289,8 +4406,8 @@ function MutationDetailModal({
 
   // ---- Memoized derived facts (cheap, but keep them stable across renders). ----
   const facts = useMemo(() => {
-    const posStart = typeof d.position_start === 'number' ? d.position_start : (typeof mutation.position === 'number' ? mutation.position : undefined);
-    const posEnd = typeof d.position_end === 'number' ? d.position_end : posStart;
+    const posStart = coord.positionStart;
+    const posEnd = coord.positionEnd;
     const hasPos = posStart !== undefined;
     const isPoint = posStart !== undefined && posEnd !== undefined && posStart === posEnd;
     const gp = parseGenePosition(d.gene_position);
@@ -4310,11 +4427,11 @@ function MutationDetailModal({
       ? (isPoint ? `${posStart!.toLocaleString()}` : `${posStart!.toLocaleString()} to ${posEnd!.toLocaleString()}`)
       : 'n/a';
     return { posStart, posEnd, hasPos, isPoint, gp, isIntergenic, hasCodon, hasAA, isCoding, sizeStr, isIndel, hasRepeat, posLabel };
-  }, [d, mutation.position, mutation.gene, snpType]);
+  }, [d, coord, mutation.gene, snpType]);
 
   const { posStart, posEnd, hasPos, isPoint, gp, isIntergenic, isCoding, sizeStr, isIndel, hasRepeat, posLabel } = facts;
   const ncbiQuery = useMemo(() => mutationNcbiQuery(mutation, d, posLabel), [mutation, d, posLabel]);
-  const seqIdForLink = d.seq_id;
+  const seqIdForLink = coord.seqId ?? d.seq_id;
   const ncbiAccessionHref = looksLikeNcbiAccession(seqIdForLink) && seqIdForLink ? ncbiNucleotideUrl(seqIdForLink) : null;
   const ncbiSearchHref = ncbiSearchUrl(ncbiQuery || `${mutation.gene} ${mutation.variant}`);
   const breseqContextHref = 'https://github.com/barricklab/breseq';
@@ -4420,6 +4537,18 @@ function MutationDetailModal({
     push('gene_strand', d.gene_strand);
     push('gene_position', d.gene_position);
     push('locus_tag', d.locus_tag);
+    // gh issue #19 B1/B2 additive fields (curated gene names + remapped coordinates):
+    push('gene_name_curated', d.gene_name_curated);
+    push('ncbi_gene_name', d.ncbi_gene_name);
+    push('neidle_gene_name', d.neidle_gene_name);
+    push('ncbi_seq_id', d.ncbi_seq_id);
+    push('ncbi_position', d.ncbi_position);
+    push('ncbi_position_start', d.ncbi_position_start);
+    push('ncbi_position_end', d.ncbi_position_end);
+    push('neidle_seq_id', d.neidle_seq_id);
+    push('neidle_position', d.neidle_position);
+    push('neidle_position_start', d.neidle_position_start);
+    push('neidle_position_end', d.neidle_position_end);
     push('aa_ref_seq', d.aa_ref_seq);
     push('aa_new_seq', d.aa_new_seq);
     push('aa_position', d.aa_position);
@@ -4474,8 +4603,8 @@ function MutationDetailModal({
           <ModalSection title="Reference context" hint="external links are generated from fields in this mutation row">
             <div className="space-y-3">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1.5 text-[12px]">
-                <div><span className="text-[var(--text-soft)]">Reference seq_id</span> <span className="font-mono text-[var(--text)] break-all">{d.seq_id ?? 'n/a'}</span></div>
-                <div><span className="text-[var(--text-soft)]">Coordinate</span> <span className="font-mono text-[var(--text)]">{posLabel}</span></div>
+                <div><span className="text-[var(--text-soft)]">Reference seq_id</span> <span className="font-mono text-[var(--text)] break-all">{coord.seqId ?? 'n/a'}{coordRef !== 'original' ? ` (${coordRef})` : ''}</span></div>
+                <div><span className="text-[var(--text-soft)]">Coordinate</span> <span className="font-mono text-[var(--text)]">{posLabel}{coordRef !== 'original' ? ` (${coordRef})` : ''}</span></div>
                 <div><span className="text-[var(--text-soft)]">Gene</span> <span className="font-mono text-[var(--text)] break-all">{mutation.gene || 'n/a'}</span></div>
                 <div><span className="text-[var(--text-soft)]">Locus tag</span> <span className="font-mono text-[var(--text)] break-all">{d.locus_tag ?? 'n/a'}</span></div>
               </div>
@@ -4495,12 +4624,12 @@ function MutationDetailModal({
           {/* Genome browser track (centerpiece) */}
           <ModalSection
             title="Genome browser"
-            hint={d.seq_id ? `reference ${d.seq_id}` : 'reference unknown'}
+            hint={coord.seqId ? `reference ${coord.seqId}${coordRef !== 'original' ? ` (${coordRef})` : ''}` : 'reference unknown'}
           >
             {hasPos ? (
               <GenomeBrowserTrack
                 geom={geom}
-                seqId={d.seq_id}
+                seqId={coord.seqId ?? d.seq_id}
                 posLabel={posLabel}
                 refSeq={d.ref_seq}
                 newSeq={d.new_seq}
@@ -4512,7 +4641,8 @@ function MutationDetailModal({
             )}
             <div className="mt-2 text-[12px] text-[var(--text-soft)] flex flex-wrap gap-x-4 gap-y-1">
               <span>Coordinate: <span className="font-mono text-[var(--text)]">{posLabel}</span></span>
-              <span>Reference (seq_id): <span className="font-mono text-[var(--text)]">{d.seq_id ?? 'n/a'}</span></span>
+              <span>Reference (seq_id): <span className="font-mono text-[var(--text)]">{coord.seqId ?? 'n/a'}</span></span>
+              <span>Coordinate system: <span className="font-mono text-[var(--text)]">{coordRef}</span></span>
               {sizeStr ? <span>Size: <span className="font-mono text-[var(--text)]">{sizeStr} bp</span></span> : null}
               <span className="text-[var(--text-faint)]">{isIntergenic ? 'intergenic' : isPoint ? 'point mutation' : 'spans a range'}</span>
             </div>

@@ -167,6 +167,9 @@ export const MUTATIONS_SQL = `
     "snp_type"          AS snp_type,
     "mutation_category" AS mutation_category,
     "gene_name"         AS gene_name,
+    "gene_name_curated" AS gene_name_curated,
+    "ncbi_gene_name"    AS ncbi_gene_name,
+    "neidle_gene_name"  AS neidle_gene_name,
     "gene_product"      AS gene_product,
     "locus_tag"         AS locus_tag,
     "position"          AS position,
@@ -180,6 +183,14 @@ export const MUTATIONS_SQL = `
     "seq_id"            AS seq_id,
     "position_start"    AS position_start,
     "position_end"      AS position_end,
+    "ncbi_seq_id"         AS ncbi_seq_id,
+    "ncbi_position"       AS ncbi_position,
+    "ncbi_position_start" AS ncbi_position_start,
+    "ncbi_position_end"   AS ncbi_position_end,
+    "neidle_seq_id"         AS neidle_seq_id,
+    "neidle_position"       AS neidle_position,
+    "neidle_position_start" AS neidle_position_start,
+    "neidle_position_end"   AS neidle_position_end,
     "gene_strand"       AS gene_strand,
     "gene_position"     AS gene_position,
     "codon_ref_seq"     AS codon_ref_seq,
@@ -193,6 +204,37 @@ export const MUTATIONS_SQL = `
     "genes_promoter"    AS genes_promoter
   FROM Mutations m
   WHERE deleted = 0
+`;
+
+// gh issue #19 A1: EVERY breseq run a seq sample has mutation calls in, NOT
+// scoped to the selected registry (the sample list must not depend on which
+// run you are viewing). Optionally experiment-scoped like the rest of the
+// payload so the runs match the loaded experiment.
+export function buildSampleRegistriesSql(experiment: boolean): string {
+  return `
+    SELECT
+      m."Seq_sample"          AS seq_sample,
+      m."Breseq_registry_ID"  AS breseq_registry_id,
+      COUNT(*)                AS n
+    FROM Mutations m
+    WHERE m.deleted = 0
+      AND m."Breseq_registry_ID" IS NOT NULL
+      AND m."Breseq_registry_ID" != ''
+      ${experiment ? `AND (${EXPERIMENT_SCOPE_SQL})` : ''}
+    GROUP BY m."Seq_sample", m."Breseq_registry_ID"
+  `;
+}
+
+// gh issue #19 A2: reference genome per breseq run, straight from the
+// registry table (raw strings like 'ADP1_Neidle_CDM.gbk').
+export const REGISTRY_REFERENCES_SQL = `
+  SELECT
+    r."ID"        AS id,
+    r."reference" AS reference
+  FROM Breseq_registry r
+  WHERE r.deleted = 0
+    AND r."ID" IS NOT NULL
+    AND r."ID" != ''
 `;
 
 export const EXPERIMENT_SCOPE_SQL = `

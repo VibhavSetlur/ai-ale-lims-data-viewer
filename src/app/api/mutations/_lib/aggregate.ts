@@ -6,12 +6,25 @@
  */
 import { runQuery, getDbType } from '@/lib/db';
 import { deriveReplicate } from '@/lib/mutationSample';
+import {
+  COORDINATE_REFERENCES, DEFAULT_COORDINATE_REFERENCE,
+  type CoordinateReferenceKey, type CoordinateReferenceSpec,
+} from '@/lib/coordinateRefs';
+
+export {
+  COORDINATE_REFERENCES, DEFAULT_COORDINATE_REFERENCE, pickCoordinate,
+} from '@/lib/coordinateRefs';
+export type { CoordinateReferenceKey, CoordinateReferenceSpec, PickedCoordinate } from '@/lib/coordinateRefs';
 
 export interface MutationSample {
   id: string;
   name: string;
   experiment: string;
   breseq_registry_id?: string;
+  // gh issue #19 A1: ALL breseq runs this sample has mutation calls in
+  // (additive; breseq_registry_id above remains the dominant/scoped run used
+  // for cross-run compare guarding).
+  breseq_registry_ids?: string[];
   experiment_type?: string;
   seqorder?: string;
   seqorders?: string[];
@@ -81,6 +94,21 @@ export interface MutationDetail {
   genes_inactivated?: string;
   genes_overlapping?: string;
   genes_promoter?: string;
+  // gh issue #19 B1/B2: curated + remapped gene names and coordinate systems,
+  // carried ADDITIVELY alongside the native columns so the UI can switch the
+  // displayed gene/coordinate reference without dropping fields. NULL-able in
+  // the DB; surfaced as undefined here and the UI falls back to native values.
+  gene_name_curated?: string;
+  ncbi_gene_name?: string;
+  neidle_gene_name?: string;
+  ncbi_seq_id?: string;
+  ncbi_position?: number;
+  ncbi_position_start?: number;
+  ncbi_position_end?: number;
+  neidle_seq_id?: string;
+  neidle_position?: number;
+  neidle_position_start?: number;
+  neidle_position_end?: number;
 }
 
 export interface RegistrySummary {
@@ -98,6 +126,13 @@ export interface MutationDataset {
   experiments: string[]; // distinct experiments present in this dataset (post-filter)
   registries?: RegistrySummary[];           // breseq runs that produced calls in the (experiment-filtered) dataset, by row count desc
   selectedRegistry?: string | null;         // which registry the returned samples/mutations are restricted to
+  // gh issue #19 A2: breseq run id -> reference genome (raw registry string,
+  // e.g. 'ADP1_Neidle_CDM.gbk'). Additive envelope for the sample-table column.
+  registryReferences?: Record<string, string | null>;
+  // gh issue #19 B2: coordinate reference systems carried in each row's detail
+  // (original / ncbi / neidle) plus the default the UI menu starts on.
+  coordinateReferences?: readonly CoordinateReferenceSpec[];
+  defaultCoordinateReference?: CoordinateReferenceKey;
   warnings?: string[];
   source?: { driver: 'sqlite' | 'mysql'; table: string; rowsScanned: number };
   stats?: {
@@ -165,6 +200,34 @@ export interface MutationRawRow {
   genes_inactivated: string | null;
   genes_overlapping: string | null;
   genes_promoter: string | null;
+  // gh issue #19 B1/B2 additive columns (NULL-able in the DB):
+  gene_name_curated: string | null;
+  ncbi_gene_name: string | null;
+  neidle_gene_name: string | null;
+  ncbi_seq_id: string | null;
+  // Remapped position columns are TEXT-stored in the mirror ('116175.0'), so
+  // the raw rows can carry strings even though the logical type is numeric.
+  ncbi_position: number | string | null;
+  ncbi_position_start: number | string | null;
+  ncbi_position_end: number | string | null;
+  neidle_seq_id: string | null;
+  neidle_position: number | string | null;
+  neidle_position_start: number | string | null;
+  neidle_position_end: number | string | null;
+}
+
+// Coerce TEXT-stored remapped coordinates to real numbers in the payload so
+// consumers (dynamic UI, static baked artifacts) can sort/compare them.
+function numOrUndefined(v: unknown): number | undefined {
+  if (typeof v === 'number' && Number.isFinite(v)) return v;
+  if (typeof v === 'string') {
+    const t = v.trim();
+    if (/^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(t)) {
+      const n = Number(t);
+      if (Number.isFinite(n)) return n;
+    }
+  }
+  return undefined;
 }
 
 /* ---------- Helpers ---------- */
@@ -225,8 +288,11 @@ function deriveDonorDna(sampleName: string | null, transformingDna: string | nul
   return middle.length > 0 ? middle.join('+') : undefined;
 }
 
-function labelGene(r: MutationRawRow): string {
-  return (r.gene_name || r.locus_tag || r.gene_product || 'unknown').trim();
+// gh issue #19 B1: gene designation = gene_name_curated when not null, else
+// locus_tag (exactly this precedence). The legacy gene_name/gene_product
+// fallbacks only apply when BOTH are empty so no row ever renders blank.
+export function labelGene(r: MutationRawRow): string {
+  return (r.gene_name_curated || r.locus_tag || r.gene_name || r.gene_product || 'unknown').trim() || 'unknown';
 }
 
 // Parse a sample's donor DNA string (Transforming_DNA) into structured tokens so
@@ -330,10 +396,15 @@ export interface AssembleInput {
   selectedRegistry: string | null;
   usePerSampleRegistry: boolean;
   warnings: string[];
+  // gh issue #19 A1/A2: all breseq runs per sample + reference genome per run.
+  sampleRegistryRows?: { seq_sample: string; breseq_registry_id: string; n: number }[];
+  registryRefs?: { id: string; reference: string | null }[];
 }
 
 export async function assembleMutationDataset(input: AssembleInput): Promise<MutationDataset> {
   const { sampleRows, mutRows, allExperiments, odRows, curveRows, cnRows, registries, selectedRegistry, usePerSampleRegistry, warnings } = input;
+  const sampleRegistryRows = input.sampleRegistryRows ?? [];
+  const registryRefs = input.registryRefs ?? [];
     // seq_sample → list of OD source references (fallback filename pointers)
     const odBySample = new Map<string, { type: string; source: string }[]>();
     for (const r of odRows) {
@@ -381,6 +452,24 @@ export async function assembleMutationDataset(input: AssembleInput): Promise<Mut
       cnBySampleRegion.set(r.seq_sample, byRegion);
     }
 
+    // gh issue #19 A1: EVERY breseq run each sample has calls in, gathered
+    // from the registry-unscoped query (NOT just the selected/dominant run) so
+    // Sample Selection can show and filter on all of them.
+    const allRegistriesBySample = new Map<string, string[]>();
+    for (const r of sampleRegistryRows) {
+      if (!r.breseq_registry_id) continue;
+      const list = allRegistriesBySample.get(r.seq_sample) ?? [];
+      if (!list.includes(r.breseq_registry_id)) list.push(r.breseq_registry_id);
+      allRegistriesBySample.set(r.seq_sample, list);
+    }
+    for (const list of allRegistriesBySample.values()) list.sort();
+
+    // gh issue #19 A2: run id -> reference genome envelope (from the registry
+    // table, overlaid with the per-dataset registry summaries).
+    const registryReferences: Record<string, string | null> = {};
+    for (const r of registries) if (r.id) registryReferences[r.id] = r.reference ?? null;
+    for (const r of registryRefs) if (r.id) registryReferences[r.id] = r.reference ?? null;
+
     const registryBySample = new Map<string, string>();
     const sampleRowIds = new Set(sampleRows.map(r => r.seq_sample));
     const registryCountsBySample = new Map<string, Map<string, number>>();
@@ -423,6 +512,10 @@ export async function assembleMutationDataset(input: AssembleInput): Promise<Mut
         // experiment attached to the surviving sequencing sample.
         experiment: r.experiment_from_seq ?? r.experiment_from_mutations ?? '',
         breseq_registry_id: registryBySample.get(r.seq_sample),
+        breseq_registry_ids: (() => {
+          const all = allRegistriesBySample.get(r.seq_sample) ?? [];
+          return all.length > 0 ? all : undefined;
+        })(),
         experiment_type: r.experiment_type ?? undefined,
         seqorder: (r.seqorder && String(r.seqorder).trim()) || undefined,
         seqorders: (() => {
@@ -537,6 +630,18 @@ export async function assembleMutationDataset(input: AssembleInput): Promise<Mut
             genes_inactivated: r.genes_inactivated ?? undefined,
             genes_overlapping: r.genes_overlapping ?? undefined,
             genes_promoter: r.genes_promoter ?? undefined,
+            // gh issue #19 B1/B2 additive detail fields (native + ncbi + neidle):
+            gene_name_curated: r.gene_name_curated ?? undefined,
+            ncbi_gene_name: r.ncbi_gene_name ?? undefined,
+            neidle_gene_name: r.neidle_gene_name ?? undefined,
+            ncbi_seq_id: r.ncbi_seq_id ?? undefined,
+            ncbi_position: numOrUndefined(r.ncbi_position),
+            ncbi_position_start: numOrUndefined(r.ncbi_position_start),
+            ncbi_position_end: numOrUndefined(r.ncbi_position_end),
+            neidle_seq_id: r.neidle_seq_id ?? undefined,
+            neidle_position: numOrUndefined(r.neidle_position),
+            neidle_position_start: numOrUndefined(r.neidle_position_start),
+            neidle_position_end: numOrUndefined(r.neidle_position_end),
           },
           _maxFreqBySample: new Map(),
         } as InternalRow;
@@ -661,6 +766,10 @@ export async function assembleMutationDataset(input: AssembleInput): Promise<Mut
       experiments: allExperiments.map(row => row.name).filter(Boolean),
       registries,
       selectedRegistry,
+      // gh issue #19 A2/B2 additive envelope fields:
+      registryReferences,
+      coordinateReferences: COORDINATE_REFERENCES,
+      defaultCoordinateReference: DEFAULT_COORDINATE_REFERENCE,
       warnings,
       source: { driver: getDbType(), table: 'Mutations', rowsScanned },
       stats: {
