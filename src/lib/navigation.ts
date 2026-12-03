@@ -4,7 +4,12 @@ import {
   Sparkles, Table2, TrendingUp,
 } from 'lucide-react';
 
-export const PROJECT_TITLE = 'AI-ALE Project Homepage : AI Driven Evolutionary Engineering of Acinetobacter baylyi ADP1';
+// Header shows the short title (with the full name on hover); the document
+// <title> keeps the full string. The long "A : B" form was truncating and hard
+// to scan in the top bar (reviewer feedback).
+export const PROJECT_TITLE_SHORT = 'AI-ALE Project Homepage';
+export const PROJECT_SUBTITLE = 'AI Driven Evolutionary Engineering of Acinetobacter baylyi ADP1';
+export const PROJECT_TITLE = `${PROJECT_TITLE_SHORT} : ${PROJECT_SUBTITLE}`;
 
 export type MutationTab = 'samples' | 'compare' | 'growth' | 'libraryVariants' | 'dgoaAlleles' | 'copynumber';
 export type ActiveView =
@@ -18,6 +23,8 @@ export interface NavigationItem {
   icon: LucideIcon;
   view: ActiveView;
   tab?: MutationTab;
+  /** One-line description shown in the icon-rail tooltip. */
+  description?: string;
 }
 
 export interface NavigationSection {
@@ -49,25 +56,25 @@ export const navigationSections: NavigationSection[] = [
   {
     label: 'Project Information',
     items: [
-      { id: 'projectOverview', label: 'Project Overview', icon: BookOpen, view: 'projectOverview' },
-      { id: 'projectTeam', label: 'Project Team', icon: Microscope, view: 'projectTeam' },
-      { id: 'publishedDatasets', label: 'Published Datasets', icon: Database, view: 'publishedDatasets' },
+      { id: 'projectOverview', label: 'Project Overview', icon: BookOpen, view: 'projectOverview', description: 'What the project is and where its data lives' },
+      { id: 'projectTeam', label: 'Project Team', icon: Microscope, view: 'projectTeam', description: 'People and roles on the AI-ALE team' },
+      { id: 'publishedDatasets', label: 'Published Datasets', icon: Database, view: 'publishedDatasets', description: 'Publications and released datasets' },
     ],
   },
   {
     label: 'Project Databases',
-    items: [{ id: 'tables', label: 'Database Tables', icon: Table2, view: 'tables' }],
+    items: [{ id: 'tables', label: 'Database Tables', icon: Table2, view: 'tables', description: 'Browse raw LIMS database tables (full view)' }],
   },
   {
     label: 'Project Viewers',
     items: [
-      { id: 'viewer:samples', label: 'Sample Selection', icon: FlaskConical, view: 'viewer:samples', tab: 'samples' },
-      { id: 'viewer:compare', label: 'Mutations / Comparative Mutations', icon: Dna, view: 'viewer:compare', tab: 'compare' },
-      { id: 'viewer:growth', label: 'Growth Curves', icon: TrendingUp, view: 'viewer:growth', tab: 'growth' },
-      { id: 'viewer:verAB', label: 'verAB Variants', icon: Sparkles, view: 'viewer:verAB', tab: 'libraryVariants' },
-      { id: 'viewer:dgoA', label: 'dgoA Alleles', icon: Dna, view: 'viewer:dgoA', tab: 'dgoaAlleles' },
-      { id: 'viewer:copyNumber', label: 'Copy Numbers', icon: Dna, view: 'viewer:copyNumber', tab: 'copynumber' },
-      { id: 'plateDesign', label: 'Plate Design', icon: Grid3X3, view: 'plateDesign' },
+      { id: 'viewer:samples', label: 'Sample Selection', icon: FlaskConical, view: 'viewer:samples', tab: 'samples', description: 'Pick an experiment and select sequencing samples' },
+      { id: 'viewer:compare', label: 'Mutations / Comparative Mutations', icon: Dna, view: 'viewer:compare', tab: 'compare', description: 'Compare mutation calls across selected samples' },
+      { id: 'viewer:growth', label: 'Growth Curves', icon: TrendingUp, view: 'viewer:growth', tab: 'growth', description: 'Growth curves (robotic OD) per selected sample' },
+      { id: 'viewer:verAB', label: 'verAB Variants', icon: Sparkles, view: 'viewer:verAB', tab: 'libraryVariants', description: 'verA/verB barcode variant composition' },
+      { id: 'viewer:dgoA', label: 'dgoA Alleles', icon: Dna, view: 'viewer:dgoA', tab: 'dgoaAlleles', description: 'dgoA allele abundances and alignments' },
+      { id: 'viewer:copyNumber', label: 'Copy Numbers', icon: Dna, view: 'viewer:copyNumber', tab: 'copynumber', description: 'Plasmid copy numbers per sample' },
+      { id: 'plateDesign', label: 'Plate Design', icon: Grid3X3, view: 'plateDesign', description: 'Design assay plates and assign conditions' },
     ],
   },
 ];

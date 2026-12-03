@@ -7,12 +7,12 @@ import { fetchDataMode } from '../lib/dataMode';
 import { getDataMode, setDataMode, getApprovedUser, setApprovedUser, onDataModeChange, validateApproval, defaultDataMode, type DataMode } from '../lib/dataMode';
 import { DEPLOYMENT_CHANNELS, type BuildInfo, type DeploymentChannel } from '../lib/buildInfo';
 import { releaseNotes } from '../lib/releaseNotes';
-import { PROJECT_TITLE, migrateActiveView, restoreActiveView, navigationSections, type ActiveView, type MutationTab } from '../lib/navigation';
+import { PROJECT_TITLE, PROJECT_TITLE_SHORT, PROJECT_SUBTITLE, migrateActiveView, restoreActiveView, navigationSections, type ActiveView, type MutationTab } from '../lib/navigation';
 import { APPROVED_USERS, detectKbaseUser, viewerModeFor, type KbaseIdentity } from '../lib/kbaseAuth';
 import {
   Database, Search, Sun, Moon, Table2,
-  Server, HardDrive, RefreshCw, AlertCircle,
-  ChevronLeft, ChevronRight, X, Clock, GitBranch,
+  Server, HardDrive, Info, RefreshCw, AlertCircle,
+  ChevronLeft, ChevronRight, X, GitBranch,
   BookOpen, ScrollText, Link, Check,
 } from 'lucide-react';
 import { clsx, type ClassValue } from "clsx";
@@ -21,6 +21,7 @@ import HelpCenter from './HelpCenter';
 import Tutorial, { type TourStep } from './Tutorial';
 import type { GuideAction } from './GuideAssistant';
 import { useModalDialog } from './viewers/useModalDialog';
+import Tooltip from './viewers/Tooltip';
 
 function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -115,8 +116,6 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
   const [dbType, setDbType] = useState<DbType>('sqlite');
   const [dbConnected, setDbConnected] = useState(true);
   const [dbPath, setDbPath] = useState<string>('');
-  const [showDbSwitcher, setShowDbSwitcher] = useState(false);
-  const dbSwitcherRef = useRef<HTMLDivElement>(null);
   const [mysqlHost, setMysqlHost] = useState('localhost');
   const [mysqlPort, setMysqlPort] = useState('3306');
   const [mysqlUser, setMysqlUser] = useState('root');
@@ -124,7 +123,8 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
   const [mysqlDatabase, setMysqlDatabase] = useState('lims');
   const [, setSwitching] = useState(false);
   const [switchError, setSwitchError] = useState<string | null>(null);
-  const [collapsed, setCollapsed] = useState(false);
+  // Icon rail is the default (Henry's feedback); the expand chevron opens the labeled panel.
+  const [collapsed, setCollapsed] = useState(true);
   // Public-default (m0157): open the curated sample viewer unless Full view is already approved; full mode in server mode opens database tables.
   const [activeView, setActiveView] = useState<ActiveView>(getDataMode() === 'trim' ? 'viewer:samples' : 'tables');
   const [mutationTab, setMutationTab] = useState<MutationTab>('samples');
@@ -148,10 +148,10 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
     return unsubscribe;
   }, []);
   const [mirrorInfo, setMirrorInfo] = useState<MirrorInfo | null>(null);
-  const [showMirror, setShowMirror] = useState(false);
-  const mirrorRef = useRef<HTMLDivElement>(null);
-  const [showVersionInfo, setShowVersionInfo] = useState(false);
-  const versionRef = useRef<HTMLDivElement>(null);
+  // Single header "Details" menu: snapshot + database + mirror + version folded into one
+  // dropdown (Henry's feedback — the separate popover buttons crowded the top bar).
+  const [showDetails, setShowDetails] = useState(false);
+  const detailsRef = useRef<HTMLDivElement>(null);
   const [showChangesPanel, setShowChangesPanel] = useState(false);
   const changesRef = useRef<HTMLDivElement>(null);
   const [manifestInfo, setManifestInfo] = useState<ManifestInfo | null>(null);
@@ -173,7 +173,6 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
   }, []);
   const viewerMode = viewerModeFor(kbaseIdentity, APPROVED_USERS);
   const channelInfo = DEPLOYMENT_CHANNELS[buildInfo.channel];
-  const displayChannel = channelInfo.label;
   const manifestUrl = useMemo(() => `${BASE_PATH}/data/manifest.json`, []);
 
   // Help system: Guide (how-do-I + prompt builder), full Help center, and the
@@ -270,8 +269,8 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
   useEffect(() => {
     try {
       const c = localStorage.getItem(SIDEBAR_COLLAPSED_KEY);
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- Restores browser-local sidebar state.
-      if (c === '1') setCollapsed(true);
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- Restores browser-local sidebar state. Icon rail is the default; only an explicit expand ('0') opens the labeled panel.
+      if (c === '0') setCollapsed(false);
       const stored = localStorage.getItem(ACTIVE_VIEW_KEY);
       const oldTab = localStorage.getItem('lims:mutation:tab');
       const restored = restoreActiveView(stored, oldTab);
@@ -394,23 +393,15 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
     refreshMirror();
   }, [dbType, dataModeEpoch]);
 
+  // Close the header Details menu on outside click.
   useEffect(() => {
-    if (!showMirror) return;
+    if (!showDetails) return;
     const handler = (e: MouseEvent) => {
-      if (mirrorRef.current && !mirrorRef.current.contains(e.target as Node)) setShowMirror(false);
+      if (detailsRef.current && !detailsRef.current.contains(e.target as Node)) setShowDetails(false);
     };
     document.addEventListener('mousedown', handler);
     return () => document.removeEventListener('mousedown', handler);
-  }, [showMirror]);
-
-  useEffect(() => {
-    if (!showVersionInfo) return;
-    const handler = (e: MouseEvent) => {
-      if (versionRef.current && !versionRef.current.contains(e.target as Node)) setShowVersionInfo(false);
-    };
-    document.addEventListener('mousedown', handler);
-    return () => document.removeEventListener('mousedown', handler);
-  }, [showVersionInfo]);
+  }, [showDetails]);
 
   useEffect(() => {
     if (!showChangesPanel) return;
@@ -421,25 +412,14 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
     return () => document.removeEventListener('mousedown', handler);
   }, [showChangesPanel]);
 
-  // Snapshot popover + full-view approve dialog (E34/m0139 manual workaround).
-  // Esc/focus contract rides useModalDialog; outside-click close mirrors the
-  // mirror/version popovers above.
-  const [showSnapshot, setShowSnapshot] = useState(false);
-  const snapshotRef = useRef<HTMLDivElement>(null);
+  // Full-view approve dialog (E34/m0139 manual workaround). Snapshot/DB/mirror/version
+  // details moved into the single header Details menu (showDetails/detailsRef above).
   const [showApprove, setShowApprove] = useState(false);
   const [approvePassword, setApprovePassword] = useState('');
   const [approveError, setApproveError] = useState<string | null>(null);
   const [healthInfo, setHealthInfo] = useState<{ driver?: string; bytes?: number } | null>(null);
-  useModalDialog(showSnapshot, () => setShowSnapshot(false));
+  useModalDialog(showDetails, () => setShowDetails(false));
   useModalDialog(showApprove, () => setShowApprove(false));
-  useEffect(() => {
-    if (!showSnapshot) return;
-    const handler = (e: MouseEvent) => {
-      if (snapshotRef.current && !snapshotRef.current.contains(e.target as Node)) setShowSnapshot(false);
-    };
-    document.addEventListener('mousedown', handler);
-    return () => document.removeEventListener('mousedown', handler);
-  }, [showSnapshot]);
   // Dynamic-only: db driver + bytes for the snapshot popover, from /api/health.
   useEffect(() => {
     if (IS_STATIC) return;
@@ -455,7 +435,7 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
 
   const openApprove = () => {
     setApproveError(null);
-    setShowSnapshot(false);
+    setShowDetails(false);
     setShowApprove(true);
   };
   const approve = () => {
@@ -496,18 +476,6 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
     return () => { cancelled = true; };
   }, [manifestUrl]);
 
-  // Close db switcher on outside click
-  useEffect(() => {
-    if (!showDbSwitcher) return;
-    const handler = (e: MouseEvent) => {
-      if (dbSwitcherRef.current && !dbSwitcherRef.current.contains(e.target as Node)) {
-        setShowDbSwitcher(false);
-      }
-    };
-    document.addEventListener('mousedown', handler);
-    return () => document.removeEventListener('mousedown', handler);
-  }, [showDbSwitcher]);
-
   const toggleTheme = () => {
     const next = !dark;
     setDark(next);
@@ -545,7 +513,7 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
         setDbConnected(false);
       } else {
         setDbType(data.type);
-        setShowDbSwitcher(false);
+        setShowDetails(false);
         setDbConnected(true);
         await refreshTables();
       }
@@ -590,56 +558,13 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
   return (
     <div className="flex flex-col h-full w-full">
       {/* Top header */}
-      <header className="bg-[var(--surface)] border-b border-[var(--border)] px-4 py-2 flex items-center justify-between shrink-0 z-20" style={{ boxShadow: 'var(--shadow-sm)' }}>
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-7 h-7 rounded-md bg-[var(--accent-600)] flex items-center justify-center text-white font-bold text-[13px] tracking-tight" style={{ boxShadow: 'var(--shadow-sm)' }}>Æ</div>
-            <div className="leading-none min-w-0">
-              <h1 className="text-[13px] font-semibold text-[var(--text)] tracking-tight truncate max-w-[600px]" title={PROJECT_TITLE}>{PROJECT_TITLE}</h1>
-            </div>
+      <header className="bg-[var(--surface)] border-b border-[var(--border)] px-4 py-2 flex items-center justify-between gap-3 shrink-0 z-20" style={{ boxShadow: 'var(--shadow-sm)' }}>
+        <div className="flex items-center gap-2.5 min-w-0 flex-1">
+          <div className="w-7 h-7 rounded-md bg-[var(--accent-600)] flex items-center justify-center text-white font-bold text-[13px] tracking-tight shrink-0" style={{ boxShadow: 'var(--shadow-sm)' }}>Æ</div>
+          <div className="leading-tight min-w-0">
+            <h1 className="text-[13px] font-semibold text-[var(--text)] tracking-tight truncate" title={PROJECT_TITLE}>{PROJECT_TITLE_SHORT}</h1>
+            <p className="hidden xl:block text-[10px] leading-tight text-[var(--text-faint)] truncate">{PROJECT_SUBTITLE}</p>
           </div>
-              <div className="relative shrink-0" ref={versionRef}>
-                <button
-                  onClick={() => setShowVersionInfo(s => !s)}
-                  className="lims-toolbtn"
-                  data-on={showVersionInfo}
-                  title={`${channelInfo.label} ${buildInfo.version}`}
-                >
-                  <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--accent-700)]">{displayChannel}</span>
-                  <span className="text-[11px] font-semibold text-[var(--text)] tabular-nums">v{buildInfo.version}</span>
-                </button>
-                {showVersionInfo && (
-                  <div className="absolute left-0 top-full mt-1 w-[22rem] bg-[var(--surface)] rounded-lg border border-[var(--border)] z-50 p-3 text-[11.5px] text-[var(--text)] lims-popover">
-                    <div className="flex items-start justify-between gap-3 mb-2">
-                      <div>
-                        <h3 className="text-xs font-semibold text-[var(--text)]">Viewer version</h3>
-                        <p className="text-[10.5px] text-[var(--text-soft)] mt-0.5">Deployment branch and data snapshot are tracked separately.</p>
-                      </div>
-                      <span className="lims-id text-[11px] tabular-nums">v{buildInfo.version}</span>
-                    </div>
-                    <div className="grid grid-cols-[5.5rem_1fr] gap-x-2 gap-y-1 lims-id">
-                      <span className="text-[var(--text-soft)]">Channel</span><span>{channelInfo.label}</span>
-                      <span className="text-[var(--text-soft)]">Branch</span><span>{buildInfo.branch}</span>
-                      <span className="text-[var(--text-soft)]">Commit</span><span>{buildInfo.commit.slice(0, 12)}</span>
-                      <span className="text-[var(--text-soft)]">Mode</span><span>{buildInfo.mode}</span>
-                      {buildInfo.basePath && <><span className="text-[var(--text-soft)]">Base path</span><span>{buildInfo.basePath}</span></>}
-                      <span className="text-[var(--text-soft)]">Database</span><span>{channelInfo.database}</span>
-                      <span className="text-[var(--text-soft)]">Barcodes</span><span>{channelInfo.barcodePolicy}</span>
-                    </div>
-                    <div className="mt-3 pt-2 border-t border-[var(--border)] space-y-1">
-                      {(Object.keys(DEPLOYMENT_CHANNELS) as DeploymentChannel[]).map(channel => (
-                        <div key={channel} className={cn('flex items-start gap-2 rounded px-1.5 py-1', channel === buildInfo.channel ? 'bg-[var(--accent-50)]' : '')}>
-                          <GitBranch className="w-3.5 h-3.5 mt-0.5 text-[var(--text-faint)] shrink-0" />
-                          <div className="min-w-0">
-                            <div className="font-semibold text-[var(--text)]">{DEPLOYMENT_CHANNELS[channel].label}</div>
-                            <div className="text-[10.5px] text-[var(--text-soft)] truncate">{DEPLOYMENT_CHANNELS[channel].branch} · {DEPLOYMENT_CHANNELS[channel].database}</div>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
         </div>
 
         <div className="flex items-center gap-2 flex-shrink-0">
@@ -656,7 +581,7 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
               ? `Signed in as ${kbaseIdentity.user} · ${viewerMode === 'full' ? 'full view' : 'public view'}`
               : 'Public view'}
           </span>
-          {/* Data mode chip + snapshot popover (E34/m0139 manual full-view workaround) */}
+          {/* Data mode chip (E34/m0139 manual full-view workaround) */}
           <span
             role="status"
             className="lims-toolbtn cursor-default"
@@ -665,144 +590,162 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
           >
             {dataMode === 'full' ? 'Full' : 'Public'}
           </span>
-          <div className="relative" ref={snapshotRef}>
+
+          {/* Single details menu — snapshot, database connection, mirror and version
+              details folded into one dropdown (reviewer suggestion: the separate
+              popover buttons crowded the top bar). */}
+          <div className="relative" ref={detailsRef}>
             <button
-              onClick={() => setShowSnapshot(s => !s)}
+              onClick={() => setShowDetails(s => !s)}
               className="lims-toolbtn"
-              data-on={showSnapshot}
+              data-on={showDetails}
               aria-haspopup="dialog"
-              aria-expanded={showSnapshot}
-              title="Data snapshot and view mode"
+              aria-expanded={showDetails}
+              title="Snapshot, database, mirror & version details"
             >
-              <Clock className="w-3.5 h-3.5 text-[var(--text-faint)]" />
-              <span className="text-[11px] font-medium text-[var(--text-soft)] tabular-nums">Snapshot {formatSnapshot(snapshotDate)}</span>
+              <Info className="w-3.5 h-3.5 text-[var(--text-faint)]" />
+              <span className="text-[11px] font-medium text-[var(--text-soft)]">Details</span>
             </button>
-            {showSnapshot && (
-              <div role="dialog" aria-modal="true" aria-label="Data snapshot" className="absolute right-0 top-full mt-1 w-80 bg-[var(--surface)] rounded-lg border border-[var(--border)] z-50 p-3 text-[11.5px] text-[var(--text)] lims-popover">
-                <h3 className="text-xs font-semibold text-[var(--text)] mb-2">Data snapshot</h3>
-                <div className="space-y-1">
-                  <div className="break-all"><span className="text-[var(--text-soft)]">Dataset:</span> <span className="lims-id">{activeDataset}</span></div>
-                  <div><span className="text-[var(--text-soft)]">Snapshot:</span> <span className="lims-id tabular-nums">{formatSnapshot(snapshotDate)}</span></div>
-                  {showingPublic ? (
-                    <div className="break-all"><span className="text-[var(--text-soft)]">Prebaked:</span> <span className="lims-id">{typeof publicSnapshot?.bytes === 'number' ? `${(publicSnapshot.bytes / 1048576).toFixed(1)} MB` : '—'}{publicSnapshot?.sha256 ? ` · ${publicSnapshot.sha256.slice(0, 12)}` : ''}</span></div>
-                  ) : !IS_STATIC && healthInfo && (
-                    <div><span className="text-[var(--text-soft)]">Database:</span> <span className="lims-id">{healthInfo.driver}{typeof healthInfo.bytes === 'number' ? ` · ${(healthInfo.bytes / 1048576).toFixed(1)} MB` : ''}</span></div>
-                  )}
-                  <div><span className="text-[var(--text-soft)]">Mode:</span> <span className="font-semibold">{dataMode === 'full' ? 'Full' : 'Public'}</span></div>
+            {showDetails && (
+              <div role="dialog" aria-modal="true" aria-label="Viewer details" className="absolute right-0 top-full mt-1 w-96 max-h-[80vh] overflow-y-auto bg-[var(--surface)] rounded-lg border border-[var(--border)] z-50 p-3 text-[11.5px] text-[var(--text)] lims-popover">
+                {/* View mode + full-view actions (E34/m0139) */}
+                <div className="lims-label mb-1">View mode</div>
+                <div className="flex items-center gap-2 mb-2">
+                  <span className="lims-chip lims-chip-accent">{dataMode === 'full' ? 'Full' : 'Public'}</span>
+                  <span className="text-[var(--text-soft)]">{dataMode === 'full' ? 'Live LIMS database via /api/*' : 'Prebaked public snapshot (data/*.json)'}</span>
                 </div>
-                <div className="mt-2 pt-2 border-t border-[var(--border)]">
-                  <div className="lims-label mb-1">Full view</div>
-                  {dataMode === 'full' ? (
-                    <div className="space-y-1.5">
-                      <p className="text-[11px] text-[var(--text-soft)]">Full view active — private dataset, this session only.</p>
-                      <button type="button" className="lims-btn lims-btn-ghost w-full justify-center" onClick={() => { setDataMode('trim'); setShowSnapshot(false); }}>Switch to public view</button>
-                    </div>
-                  ) : approvedUser ? (
-                    <div className="space-y-1.5">
-                      <p className="text-[11px] text-[var(--text-soft)]">Public view active. Full view is unlocked for this session.</p>
-                      <button type="button" className="lims-btn lims-btn-primary w-full justify-center" onClick={() => { setDataMode('full'); setShowSnapshot(false); }}>Resume full view</button>
-                    </div>
-                  ) : (
-                    <div className="space-y-1.5">
-                      <p className="text-[11px] text-[var(--text-soft)]">Public view active — prebaked snapshot. A password is required for full data.</p>
-                      <button type="button" className="lims-btn lims-btn-primary w-full justify-center" onClick={openApprove}>Unlock full view…</button>
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* System status cluster — quiet, right-aligned metadata */}
-          <div className="hidden md:flex items-center gap-1.5 mr-1">
-            <div className="relative" ref={dbSwitcherRef}>
-              <button
-                onClick={() => { if (dataMode === 'full') setShowDbSwitcher(!showDbSwitcher); }}
-                disabled={dataMode !== 'full'}
-                className="lims-toolbtn disabled:cursor-not-allowed disabled:opacity-50"
-                title={dataMode !== 'full' ? 'Database connection is managed in full view' : (dbType === 'sqlite' ? dbPath : `${mysqlHost}:${mysqlPort}/${mysqlDatabase}`)}
-              >
-                {dbType === 'mysql'
-                  ? <Server className={cn("w-3.5 h-3.5", dbConnected ? "text-[var(--accent-600)]" : "text-red-400")} />
-                  : <HardDrive className={cn("w-3.5 h-3.5", dbConnected ? "text-[var(--accent-600)]" : "text-red-400")} />}
-                <span className="text-[11px] font-medium text-[var(--text-soft)]">{dbType === 'mysql' ? 'MySQL' : 'SQLite'}</span>
-                <span className={cn("w-1.5 h-1.5 rounded-full", dbConnected ? "bg-[var(--data-grow)]" : "bg-red-500")} />
-              </button>
-
-            {showDbSwitcher && (
-              <div className="absolute right-0 top-full mt-1 w-96 bg-[var(--surface)] rounded-lg border border-[var(--border)] z-50 p-3" style={{ boxShadow: 'var(--shadow-md)' }}>
-                <h3 className="text-xs font-semibold text-[var(--text)] mb-2">Database Connection</h3>
-                <div className="text-[11px] text-[var(--text-soft)] mb-3 break-all">
-                  {dbType === 'sqlite'
-                    ? <>Current: <span className="lims-id">{dbPath || '(not set)'}</span></>
-                    : <>Current: <span className="lims-id">{mysqlHost}:{mysqlPort}/{mysqlDatabase}</span></>}
-                </div>
-                <div className="flex gap-2 mb-3">
-                  <button onClick={() => switchDatabase('sqlite')}
-                    className={cn("flex-1 flex items-center justify-center gap-2 px-3 py-2 rounded-md text-xs font-medium border transition-colors",
-                      dbType === 'sqlite' && dbConnected
-                        ? "bg-[var(--accent-50)] border-[var(--accent-300)] text-[var(--accent-700)]"
-                        : "bg-[var(--surface)] border-[var(--border-strong)] text-[var(--text-soft)] hover:bg-[var(--surface-3)]")}>
-                    <HardDrive className="w-3.5 h-3.5" /> SQLite
-                  </button>
-                  <button onClick={() => switchDatabase('mysql')}
-                    className={cn("flex-1 flex items-center justify-center gap-2 px-3 py-2 rounded-md text-xs font-medium border transition-colors",
-                      dbType === 'mysql' && dbConnected
-                        ? "bg-[var(--accent-50)] border-[var(--accent-300)] text-[var(--accent-700)]"
-                        : "bg-[var(--surface)] border-[var(--border-strong)] text-[var(--text-soft)] hover:bg-[var(--surface-3)]")}>
-                    <Server className="w-3.5 h-3.5" /> MySQL
-                  </button>
-                </div>
-                {dbType === 'mysql' && (
-                  <div className="grid grid-cols-2 gap-2 mb-2">
-                    <input value={mysqlHost} onChange={e => setMysqlHost(e.target.value)} placeholder="Host" className="lims-input col-span-1" />
-                    <input value={mysqlPort} onChange={e => setMysqlPort(e.target.value)} placeholder="Port" className="lims-input col-span-1" />
-                    <input value={mysqlUser} onChange={e => setMysqlUser(e.target.value)} placeholder="User" className="lims-input col-span-1" />
-                    <input type="password" value={mysqlPassword} onChange={e => setMysqlPassword(e.target.value)} placeholder="Password" className="lims-input col-span-1" />
-                    <input value={mysqlDatabase} onChange={e => setMysqlDatabase(e.target.value)} placeholder="Database" className="lims-input col-span-2" />
-                    <button onClick={() => switchDatabase('mysql')} className="lims-btn lims-btn-primary col-span-2 mt-1 justify-center">Connect MySQL</button>
+                {dataMode === 'full' ? (
+                  <div className="space-y-1.5">
+                    <p className="text-[11px] text-[var(--text-soft)]">Full view active — private dataset, this session only.</p>
+                    <button type="button" className="lims-btn lims-btn-ghost w-full justify-center" onClick={() => { setDataMode('trim'); setShowDetails(false); }}>Switch to public view</button>
+                  </div>
+                ) : approvedUser ? (
+                  <div className="space-y-1.5">
+                    <p className="text-[11px] text-[var(--text-soft)]">Public view active. Full view is unlocked for this session.</p>
+                    <button type="button" className="lims-btn lims-btn-primary w-full justify-center" onClick={() => { setDataMode('full'); setShowDetails(false); }}>Resume full view</button>
+                  </div>
+                ) : (
+                  <div className="space-y-1.5">
+                    <p className="text-[11px] text-[var(--text-soft)]">Public view active — prebaked snapshot. A password is required for full data.</p>
+                    <button type="button" className="lims-btn lims-btn-primary w-full justify-center" onClick={openApprove}>Unlock full view…</button>
                   </div>
                 )}
-                {switchError && (
-                  <div className="flex items-center gap-1.5 text-xs text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-900/20 px-2 py-1.5 rounded">
-                    <AlertCircle className="w-3.5 h-3.5 shrink-0" /><span className="break-all">{switchError}</span>
-                  </div>
-                )}
-              </div>
-            )}
-            </div>
 
-            {/* Mirror snapshot badge */}
-            <div className="relative" ref={mirrorRef}>
-              <button onClick={() => setShowMirror(s => !s)}
-                className="lims-toolbtn"
-                title={mirrorInfo?.path || 'LIMS mirror snapshot'}>
-                <Clock className="w-3.5 h-3.5 text-[var(--text-faint)]" />
-                <span className="font-medium text-[var(--text-soft)] tabular-nums">{mirrorInfo?.snapshot_at ? formatSnapshot(mirrorInfo.snapshot_at) : 'no snapshot'}</span>
-              </button>
-              {showMirror && mirrorInfo && (
-                <div className="absolute right-0 top-full mt-1 w-80 bg-[var(--surface)] rounded-lg border border-[var(--border)] z-50 p-3 text-[11.5px] text-[var(--text)] lims-popover">
-                  <h3 className="text-xs font-semibold text-[var(--text)] mb-2">LIMS Mirror Snapshot</h3>
+                {/* Data snapshot */}
+                <div className="mt-3 pt-2 border-t border-[var(--border)]">
+                  <div className="lims-label mb-1">Data snapshot</div>
                   <div className="space-y-1">
-                    <div><span className="text-[var(--text-soft)]">Driver:</span> <span className="lims-id">{mirrorInfo.driver}</span></div>
-                    <div className="break-all"><span className="text-[var(--text-soft)]">Source:</span> <span className="lims-id">{mirrorInfo.path}</span></div>
-                    <div><span className="text-[var(--text-soft)]">Latest sync:</span> <span className="lims-id tabular-nums">{mirrorInfo.snapshot_at ? formatSnapshot(mirrorInfo.snapshot_at) : '—'}</span></div>
-                    {mirrorInfo.mtime && <div><span className="text-[var(--text-soft)]">File mtime:</span> <span className="lims-id tabular-nums">{formatSnapshot(mirrorInfo.mtime)}</span></div>}
+                    <div className="break-all"><span className="text-[var(--text-soft)]">Dataset:</span> <span className="lims-id">{activeDataset}</span></div>
+                    <div><span className="text-[var(--text-soft)]">Snapshot:</span> <span className="lims-id tabular-nums">{formatSnapshot(snapshotDate)}</span></div>
+                    {showingPublic ? (
+                      <div className="break-all"><span className="text-[var(--text-soft)]">Prebaked:</span> <span className="lims-id">{typeof publicSnapshot?.bytes === 'number' ? `${(publicSnapshot.bytes / 1048576).toFixed(1)} MB` : '—'}{publicSnapshot?.sha256 ? ` · ${publicSnapshot.sha256.slice(0, 12)}` : ''}</span></div>
+                    ) : !IS_STATIC && healthInfo && (
+                      <div><span className="text-[var(--text-soft)]">Database:</span> <span className="lims-id">{healthInfo.driver}{typeof healthInfo.bytes === 'number' ? ` · ${(healthInfo.bytes / 1048576).toFixed(1)} MB` : ''}</span></div>
+                    )}
+                    <div><span className="text-[var(--text-soft)]">Mode:</span> <span className="font-semibold">{dataMode === 'full' ? 'Full' : 'Public'}</span></div>
                   </div>
-                  <div className="mt-2 pt-2 border-t border-[var(--border)]">
-                    <div className="lims-label mb-1">Row counts</div>
-                    <div className="grid grid-cols-2 gap-x-3 gap-y-0.5 lims-id tabular-nums">
-                      {Object.entries(mirrorInfo.table_counts).map(([t, n]) => (
-                        <div key={t} className="flex justify-between"><span className="truncate text-[var(--text-soft)]">{t}</span><span className="text-[var(--text-faint)]">{n.toLocaleString()}</span></div>
-                      ))}
+                </div>
+
+                {/* Database connection — full view only (public is a fixed prebaked snapshot) */}
+                {!IS_STATIC && (
+                  <div className="mt-3 pt-2 border-t border-[var(--border)]">
+                    <div className="lims-label mb-1 flex items-center gap-1.5">
+                      Database connection
+                      <span className={cn("inline-block w-1.5 h-1.5 rounded-full", dbConnected ? "bg-[var(--data-grow)]" : "bg-red-500")} />
+                    </div>
+                    <div className="text-[11px] text-[var(--text-soft)] mb-2 break-all">
+                      {dataMode !== 'full'
+                        ? 'Managed in full view — unlock full view to change the server database.'
+                        : dbType === 'sqlite'
+                          ? <>Current: <span className="lims-id">{dbPath || '(not set)'}</span></>
+                          : <>Current: <span className="lims-id">{mysqlHost}:{mysqlPort}/{mysqlDatabase}</span></>}
+                    </div>
+                    <div className="flex gap-2 mb-2">
+                      <button onClick={() => switchDatabase('sqlite')}
+                        disabled={dataMode !== 'full'}
+                        className={cn("flex-1 flex items-center justify-center gap-2 px-3 py-2 rounded-md text-xs font-medium border transition-colors disabled:cursor-not-allowed disabled:opacity-50",
+                          dbType === 'sqlite' && dbConnected
+                            ? "bg-[var(--accent-50)] border-[var(--accent-300)] text-[var(--accent-700)]"
+                            : "bg-[var(--surface)] border-[var(--border-strong)] text-[var(--text-soft)] hover:bg-[var(--surface-3)]")}>
+                        <HardDrive className="w-3.5 h-3.5" /> SQLite
+                      </button>
+                      <button onClick={() => switchDatabase('mysql')}
+                        disabled={dataMode !== 'full'}
+                        className={cn("flex-1 flex items-center justify-center gap-2 px-3 py-2 rounded-md text-xs font-medium border transition-colors disabled:cursor-not-allowed disabled:opacity-50",
+                          dbType === 'mysql' && dbConnected
+                            ? "bg-[var(--accent-50)] border-[var(--accent-300)] text-[var(--accent-700)]"
+                            : "bg-[var(--surface)] border-[var(--border-strong)] text-[var(--text-soft)] hover:bg-[var(--surface-3)]")}>
+                        <Server className="w-3.5 h-3.5" /> MySQL
+                      </button>
+                    </div>
+                    {dbType === 'mysql' && dataMode === 'full' && (
+                      <div className="grid grid-cols-2 gap-2 mb-2">
+                        <input value={mysqlHost} onChange={e => setMysqlHost(e.target.value)} placeholder="Host" className="lims-input col-span-1" />
+                        <input value={mysqlPort} onChange={e => setMysqlPort(e.target.value)} placeholder="Port" className="lims-input col-span-1" />
+                        <input value={mysqlUser} onChange={e => setMysqlUser(e.target.value)} placeholder="User" className="lims-input col-span-1" />
+                        <input type="password" value={mysqlPassword} onChange={e => setMysqlPassword(e.target.value)} placeholder="Password" className="lims-input col-span-1" />
+                        <input value={mysqlDatabase} onChange={e => setMysqlDatabase(e.target.value)} placeholder="Database" className="lims-input col-span-2" />
+                        <button onClick={() => switchDatabase('mysql')} className="lims-btn lims-btn-primary col-span-2 mt-1 justify-center">Connect MySQL</button>
+                      </div>
+                    )}
+                    {switchError && (
+                      <div className="flex items-center gap-1.5 text-xs text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-900/20 px-2 py-1.5 rounded">
+                        <AlertCircle className="w-3.5 h-3.5 shrink-0" /><span className="break-all">{switchError}</span>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* LIMS mirror snapshot */}
+                {mirrorInfo && (
+                  <div className="mt-3 pt-2 border-t border-[var(--border)]">
+                    <div className="lims-label mb-1">LIMS mirror</div>
+                    <div className="space-y-1">
+                      <div><span className="text-[var(--text-soft)]">Driver:</span> <span className="lims-id">{mirrorInfo.driver}</span></div>
+                      <div className="break-all"><span className="text-[var(--text-soft)]">Source:</span> <span className="lims-id">{mirrorInfo.path}</span></div>
+                      <div><span className="text-[var(--text-soft)]">Latest sync:</span> <span className="lims-id tabular-nums">{mirrorInfo.snapshot_at ? formatSnapshot(mirrorInfo.snapshot_at) : '—'}</span></div>
+                      {mirrorInfo.mtime && <div><span className="text-[var(--text-soft)]">File mtime:</span> <span className="lims-id tabular-nums">{formatSnapshot(mirrorInfo.mtime)}</span></div>}
+                    </div>
+                    <div className="mt-2 pt-2 border-t border-[var(--border)]">
+                      <div className="lims-label mb-1">Row counts</div>
+                      <div className="grid grid-cols-2 gap-x-3 gap-y-0.5 lims-id tabular-nums">
+                        {Object.entries(mirrorInfo.table_counts).map(([t, n]) => (
+                          <div key={t} className="flex justify-between"><span className="truncate text-[var(--text-soft)]">{t}</span><span className="text-[var(--text-faint)]">{n.toLocaleString()}</span></div>
+                        ))}
+                      </div>
                     </div>
                   </div>
-                  <p className="mt-2 text-[10.5px] text-[var(--text-soft)] leading-snug">
-                    Read-only snapshot of the live LIMS mirror. Visualizations reflect the source DB at the timestamp above.
-                  </p>
+                )}
+
+                {/* Viewer version */}
+                <div className="mt-3 pt-2 border-t border-[var(--border)]">
+                  <div className="flex items-center justify-between mb-1">
+                    <span className="lims-label">Viewer version</span>
+                    <span className="lims-id text-[11px] tabular-nums">v{buildInfo.version}</span>
+                  </div>
+                  <div className="grid grid-cols-[5.5rem_1fr] gap-x-2 gap-y-1 lims-id">
+                    <span className="text-[var(--text-soft)]">Channel</span><span>{channelInfo.label}</span>
+                    <span className="text-[var(--text-soft)]">Branch</span><span>{buildInfo.branch}</span>
+                    <span className="text-[var(--text-soft)]">Commit</span><span>{buildInfo.commit.slice(0, 12)}</span>
+                    <span className="text-[var(--text-soft)]">Mode</span><span>{buildInfo.mode}</span>
+                    {buildInfo.basePath && <><span className="text-[var(--text-soft)]">Base path</span><span>{buildInfo.basePath}</span></>}
+                    <span className="text-[var(--text-soft)]">Database</span><span>{channelInfo.database}</span>
+                    <span className="text-[var(--text-soft)]">Barcodes</span><span>{channelInfo.barcodePolicy}</span>
+                  </div>
+                  <div className="mt-2 space-y-1">
+                    {(Object.keys(DEPLOYMENT_CHANNELS) as DeploymentChannel[]).map(channel => (
+                      <div key={channel} className={cn('flex items-start gap-2 rounded px-1.5 py-1', channel === buildInfo.channel ? 'bg-[var(--accent-50)]' : '')}>
+                        <GitBranch className="w-3.5 h-3.5 mt-0.5 text-[var(--text-faint)] shrink-0" />
+                        <div className="min-w-0">
+                          <div className="font-semibold text-[var(--text)]">{DEPLOYMENT_CHANNELS[channel].label}</div>
+                          <div className="text-[10.5px] text-[var(--text-soft)] truncate">{DEPLOYMENT_CHANNELS[channel].branch} · {DEPLOYMENT_CHANNELS[channel].database}</div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
                 </div>
-              )}
-            </div>
+              </div>
+            )}
           </div>
 
           <div className="h-5 w-px bg-[var(--border)] mx-0.5" />
@@ -930,28 +873,34 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
             </>
           ) : (
             <div className="flex flex-col items-center pt-2 gap-1 h-full overflow-y-auto">
-              <button onClick={() => setCollapsed(false)} className="lims-btn lims-btn-ghost p-1.5" title="Expand sidebar" aria-label="Expand sidebar">
-                <ChevronRight className="w-4 h-4" />
-              </button>
+              <Tooltip side="right" content="Expand sidebar">
+                <button onClick={() => setCollapsed(false)} className="lims-btn lims-btn-ghost p-1.5" aria-label="Expand sidebar">
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </Tooltip>
               {visibleSections.flatMap(section => section.items).filter(item => item.view).map(item => {
                 const Icon = item.icon;
                 const isActive = item.view === activeView;
                 return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => item.view && setActiveView(item.view)}
-                    aria-label={item.label}
-                    aria-current={isActive ? 'page' : undefined}
-                    className={cn("p-1.5 rounded-md", isActive ? "text-[var(--accent-700)] bg-[var(--accent-50)]" : "text-[var(--text-faint)] hover:bg-[var(--surface-3)]")}
-                    title={item.label}
-                  >
-                    <Icon className="w-4 h-4" />
-                  </button>
+                  <Tooltip key={item.id} side="right" content={`${item.label}${item.description ? ` — ${item.description}` : ''}`}>
+                    <button
+                      type="button"
+                      onClick={() => item.view && setActiveView(item.view)}
+                      data-active={isActive}
+                      data-tour={item.id === 'tables' || item.id === 'viewer:samples' ? `nav-${item.id === 'viewer:samples' ? 'mutations' : item.id}` : undefined}
+                      aria-label={item.label}
+                      aria-current={isActive ? 'page' : undefined}
+                      className={cn("p-1.5 rounded-md", isActive ? "text-[var(--accent-700)] bg-[var(--accent-50)]" : "text-[var(--text-faint)] hover:bg-[var(--surface-3)]")}
+                    >
+                      <Icon className="w-4 h-4" />
+                    </button>
+                  </Tooltip>
                 );
               })}
               <div className="mt-auto flex flex-col items-center gap-1 pb-2">
-                <button onClick={() => setShowHelp(true)} className="p-1.5 rounded-md text-[var(--text-faint)] hover:bg-[var(--surface-3)]" title="Help & Learning" aria-label="Help & Learning"><BookOpen className="w-4 h-4" /></button>
+                <Tooltip side="right" content="Help & Learning — docs, guide, tour, changelog, issues (or press ?)">
+                  <button onClick={() => setShowHelp(true)} data-tour="help-guide" className="p-1.5 rounded-md text-[var(--text-faint)] hover:bg-[var(--surface-3)]" aria-label="Help & Learning"><BookOpen className="w-4 h-4" /></button>
+                </Tooltip>
               </div>
             </div>
           )}
