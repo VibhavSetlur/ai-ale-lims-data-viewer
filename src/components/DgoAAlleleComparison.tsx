@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Download, Info, Loader2 } from 'lucide-react';
+import { AlertTriangle, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Download, Info, X } from 'lucide-react';
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import { fetchDataMode } from '@/lib/dataMode';
@@ -17,6 +17,7 @@ import {
   dgoaComposition,
   type DgoAAlignmentView,
   type DgoACompositionGroup,
+  type DgoACompositionSample,
   type DgoAGroupMode,
   type DgoAMeasurement,
   type DgoAVariant,
@@ -36,19 +37,52 @@ interface DgoADataset {
 
 type Metric = 'relative' | 'total';
 
+/** Minimal sample metadata the composition view needs for grouped headers. */
+export interface DgoASampleMeta {
+  id: string;
+  name?: string;
+  experiment?: string;
+  condition?: string;
+  strain?: string;
+  donor_dna?: string;
+  replicate?: string;
+  transfer?: number;
+}
+
+type SortKey = 'experiment' | 'condition' | 'strain' | 'dna' | 'replicate' | 'transfer' | 'seqorder';
+const SORT_LEVELS: readonly { key: SortKey; label: string }[] = [
+  { key: 'experiment', label: 'Experiment' },
+  { key: 'condition', label: 'Condition' },
+  { key: 'strain', label: 'Strain' },
+  { key: 'dna', label: 'DNA' },
+  { key: 'replicate', label: 'Replicate' },
+  { key: 'transfer', label: 'Transfer' },
+  { key: 'seqorder', label: 'Seqorder' },
+];
+const SORT_LEVEL_BY_KEY = new Map(SORT_LEVELS.map(level => [level.key, level]));
+const DEFAULT_SORT: SortKey[] = ['experiment', 'condition', 'strain', 'dna', 'replicate', 'transfer'];
+
 interface DgoAAlleleComparisonProps {
   selected: Set<string>;
+  samples?: DgoASampleMeta[];
   onPickSamples?: () => void;
+  experiment?: string;
 }
 
 const COL_W = 42;
 const BAR_W = 26;
+const BAND_H = 18;
 const PAD_L = 54;
 const PAD_R = 18;
 const PAD_T = 14;
 const PAD_B = 96;
 const PLOT_H = 258;
 const OTHER_COLOR = '#94a3b8';
+/** First assayed residue / nucleotide in the amplicon (gh issue #23). */
+const SEQUENCE_START: Record<DgoAAlignmentView, number> = { aa: 2, dna: 4 };
+const ALIGNMENT_LABEL_PX = 160;
+const ALIGNMENT_GAP_PX = 8;
+const MONO_CHAR_PX = 7.2;
 
 const countFormat = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 });
 
@@ -76,7 +110,78 @@ function clipLabel(label: string, max = 22): string {
   return label.length > max ? `${label.slice(0, max - 1)}\u2026` : label;
 }
 
-export default function DgoAAlleleComparison({ selected, onPickSamples }: DgoAAlleleComparisonProps) {
+function sampleSortValue(sample: DgoACompositionSample, meta: DgoASampleMeta | undefined, key: SortKey): string | number | null {
+  if (key === 'seqorder') return sample.seqorder || null;
+  if (!meta) return null;
+  if (key === 'experiment') return meta.experiment || null;
+  if (key === 'condition') return meta.condition || null;
+  if (key === 'strain') return meta.strain || null;
+  if (key === 'dna') return meta.donor_dna || null;
+  if (key === 'replicate') return meta.replicate || null;
+  return typeof meta.transfer === 'number' ? meta.transfer : null;
+}
+
+function sampleSortLabel(sample: DgoACompositionSample, meta: DgoASampleMeta | undefined, key: SortKey): string {
+  const value = sampleSortValue(sample, meta, key);
+  if (value == null || value === '') return 'none';
+  if (key === 'transfer') return `T${value}`;
+  if (key === 'replicate') return `Rep ${value}`;
+  return String(value);
+}
+
+function compareDgoaSamples(a: DgoACompositionSample, b: DgoACompositionSample, order: SortKey[], metaById: Map<string, DgoASampleMeta>): number {
+  for (const key of order) {
+    const av = sampleSortValue(a, metaById.get(a.sampleId), key);
+    const bv = sampleSortValue(b, metaById.get(b.sampleId), key);
+    if (av == null && bv == null) continue;
+    if (av == null) return 1;
+    if (bv == null) return -1;
+    if (typeof av === 'number' && typeof bv === 'number') {
+      if (av !== bv) return av - bv;
+    } else {
+      const cmp = String(av).localeCompare(String(bv), undefined, { numeric: true, sensitivity: 'base' });
+      if (cmp !== 0) return cmp;
+    }
+  }
+  return a.sampleId.localeCompare(b.sampleId, undefined, { numeric: true, sensitivity: 'base' })
+    || a.seqorder.localeCompare(b.seqorder, undefined, { numeric: true, sensitivity: 'base' });
+}
+
+interface DgoaColumnBandCell {
+  key: string;
+  label: string;
+  start: number;
+  span: number;
+}
+
+interface DgoaColumnBand {
+  levelKey: SortKey;
+  levelLabel: string;
+  cells: DgoaColumnBandCell[];
+}
+
+function buildDgoaColumnBands(samples: readonly DgoACompositionSample[], order: SortKey[], metaById: Map<string, DgoASampleMeta>): DgoaColumnBand[] {
+  return order.map((levelKey, levelIdx) => {
+    const cells: DgoaColumnBandCell[] = [];
+    for (let index = 0; index < samples.length; index += 1) {
+      const sample = samples[index];
+      const meta = metaById.get(sample.sampleId);
+      const composite = order.slice(0, levelIdx + 1)
+        .map(key => String(sampleSortValue(sample, meta, key) ?? ''))
+        .join('||');
+      const label = sampleSortLabel(sample, meta, levelKey);
+      const previous = cells[cells.length - 1];
+      if (previous?.key === composite) {
+        previous.span += 1;
+      } else {
+        cells.push({ key: composite, label, start: index, span: 1 });
+      }
+    }
+    return { levelKey, levelLabel: SORT_LEVEL_BY_KEY.get(levelKey)?.label ?? levelKey, cells };
+  });
+}
+
+export default function DgoAAlleleComparison({ selected, samples = [], onPickSamples, experiment = '' }: DgoAAlleleComparisonProps) {
   const [data, setData] = useState<DgoADataset | null>(null);
   const [loading, setLoading] = useState(true);
   const [retry, setRetry] = useState(0);
@@ -88,18 +193,21 @@ export default function DgoAAlleleComparison({ selected, onPickSamples }: DgoAAl
   const [view, setView] = useState<DgoAAlignmentView>('aa');
   const [frame, setFrame] = useState(0);
   const [panelOpen, setPanelOpen] = useState(true);
+  const [sortOrder, setSortOrder] = useState<SortKey[]>(DEFAULT_SORT);
+  const [alignmentChars, setAlignmentChars] = useState(0);
   const [hovered, setHovered] = useState<string | null>(null);
   const [tip, setTip] = useState<{ x: number; y: number; text: string } | null>(null);
   // The allele group whose details button was clicked; drives the popover.
   const [detailGroup, setDetailGroup] = useState<DgoACompositionGroup | null>(null);
   const figureRef = useRef<HTMLDivElement | null>(null);
+  const alignmentViewportRef = useRef<HTMLDivElement | null>(null);
   // Loads longer than 3 s swap the skeleton for a progress bar.
   const slowLoad = useSlowLoad(loading);
 
   useEffect(() => {
     let alive = true;
     setLoading(true); setError(null); setData(null);
-    fetchDataMode('/api/dgoa-alleles')
+    fetchDataMode(experiment ? `/api/dgoa-alleles?experiment=${encodeURIComponent(experiment)}` : '/api/dgoa-alleles')
       .then(async response => {
         const json = (await response.json()) as DgoADataset;
         if (!response.ok || json.error) throw new Error(json.error || `HTTP ${response.status}`);
@@ -114,7 +222,7 @@ export default function DgoAAlleleComparison({ selected, onPickSamples }: DgoAAl
     return () => {
       alive = false;
     };
-  }, [retry]);
+  }, [retry, experiment]);
 
   useEffect(() => {
     setView(mode);
@@ -160,6 +268,65 @@ export default function DgoAAlleleComparison({ selected, onPickSamples }: DgoAAl
     [variants, measurements, mode, isolated, selectedAlignmentSamples, view],
   );
 
+  // gh issue #22: dgoA columns get the same metadata-driven sort and grouped
+  // headers as the verAB library-variant chart. The sample rows already carry
+  // experiment/condition/strain/donor/replicate/transfer; index them by both
+  // the sequencing-sample id and its display name.
+  const sampleMetaById = useMemo(() => {
+    const map = new Map<string, DgoASampleMeta>();
+    for (const sample of samples) {
+      map.set(sample.id, sample);
+      if (sample.name) map.set(sample.name, sample);
+    }
+    return map;
+  }, [samples]);
+
+  const displaySamples = useMemo(
+    () => [...composition.samples].sort((a, b) => compareDgoaSamples(a, b, sortOrder, sampleMetaById)),
+    [composition.samples, sortOrder, sampleMetaById],
+  );
+
+  const columnBands = useMemo(
+    () => buildDgoaColumnBands(displaySamples, sortOrder, sampleMetaById),
+    [displaySamples, sortOrder, sampleMetaById],
+  );
+  const groupedBands = useMemo(
+    () => columnBands.filter(band => band.cells.some(cell => cell.label !== 'none')),
+    [columnBands],
+  );
+
+  const moveSortLevel = (key: SortKey, delta: -1 | 1) => {
+    setSortOrder(previous => {
+      const index = previous.indexOf(key);
+      const nextIndex = index + delta;
+      if (index < 0 || nextIndex < 0 || nextIndex >= previous.length) return previous;
+      const next = [...previous];
+      [next[index], next[nextIndex]] = [next[nextIndex], next[index]];
+      return next;
+    });
+  };
+  const disableSortLevel = (key: SortKey) => {
+    setSortOrder(previous => previous.length <= 1 ? previous : previous.filter(candidate => candidate !== key));
+  };
+  const enableSortLevel = (key: SortKey) => {
+    setSortOrder(previous => previous.includes(key) ? previous : [...previous, key]);
+  };
+
+  // gh issue #23.1: size the alignment window to the panel instead of a fixed
+  // 20 aa / 60 nt. The label column and gap are reserved; the rest is sequence.
+  useEffect(() => {
+    const element = alignmentViewportRef.current;
+    if (!element || !panelOpen || alignment.rows.length === 0) return;
+    const measure = () => {
+      const usable = element.clientWidth - ALIGNMENT_LABEL_PX - ALIGNMENT_GAP_PX - 8;
+      setAlignmentChars(Math.max(20, Math.floor(usable / MONO_CHAR_PX)));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [panelOpen, alignment.rows.length, view]);
+
   const toggleIsolated = (id: string) => {
     setIsolated(previous => {
       const next = new Set(previous);
@@ -173,7 +340,9 @@ export default function DgoAAlleleComparison({ selected, onPickSamples }: DgoAAl
   const exportCsv = () => {
     const labelById = new Map(composition.groups.map(group => [group.id, group.label]));
     const rows = ['sample_id,seqorder,allele,count,relative'];
-    for (const sample of composition.samples) {
+    // Match the chart's current sort/group order, not the raw aggregation order
+    // (gh issue #24: export the data as shown).
+    for (const sample of displaySamples) {
       for (const segment of sample.segments) {
         rows.push([csvEscape(sample.sampleId), csvEscape(sample.seqorder), csvEscape(labelById.get(segment.groupId) ?? segment.groupId), String(segment.count), segment.relative.toFixed(6)].join(','));
       }
@@ -193,10 +362,13 @@ export default function DgoAAlleleComparison({ selected, onPickSamples }: DgoAAl
     setTip({ x: event.clientX - box.left, y: event.clientY - box.top, text });
   };
 
-  const windowWidth = view === 'aa' ? 20 : 60;
+  // Wider default: use the measured panel width (gh issue #23.1), with a
+  // sensible fallback for the first paint before ResizeObserver runs.
+  const windowWidth = Math.max(20, alignmentChars || (view === 'aa' ? 60 : 180));
   const visibleWindow = Math.min(windowWidth, alignment.length);
   const maxFrame = Math.max(0, alignment.length - visibleWindow);
   const safeFrame = Math.min(frame, maxFrame);
+  const positionOffset = SEQUENCE_START[view];
   const visibleRows = alignment.rows.map(row => ({
     ...row,
     visible: row.sequence.slice(safeFrame, safeFrame + visibleWindow),
@@ -207,16 +379,21 @@ export default function DgoAAlleleComparison({ selected, onPickSamples }: DgoAAl
     const first = visibleRows[0]?.sequence[column];
     if (visibleRows.some(row => row.sequence[column] !== first)) mismatched.add(column);
   }
+  // gh issue #23.3: the amplicon starts at native residue 2 / nucleotide 4, so
+  // tick labels use 1-based positions offset from the sequence slice.
   const rulerMarks: number[] = [];
   for (let column = safeFrame; column < safeFrame + visibleWindow; column += 1) {
-    if ((column + 1) % 10 === 0 || column === safeFrame) rulerMarks.push(column);
+    const position = column + positionOffset;
+    if (position % 10 === 0 || column === safeFrame) rulerMarks.push(column);
   }
 
   const yMax = Math.max(1, ...composition.samples.map(sample => sample.total));
-  const plotTop = PAD_T;
+  // gh issue #22: reserve one SVG header row per grouping level.
+  const headerH = displaySamples.length > 0 ? groupedBands.length * BAND_H : 0;
+  const plotTop = PAD_T + headerH;
   const baseY = plotTop + PLOT_H;
-  const chartWidth = Math.max(520, PAD_L + composition.samples.length * COL_W + PAD_R);
-  const chartHeight = PAD_T + PLOT_H + PAD_B;
+  const chartWidth = Math.max(520, PAD_L + displaySamples.length * COL_W + PAD_R);
+  const chartHeight = PAD_T + headerH + PLOT_H + PAD_B;
   const ticks = [0, 0.25, 0.5, 0.75, 1];
 
   function renderBody() {
@@ -261,7 +438,30 @@ export default function DgoAAlleleComparison({ selected, onPickSamples }: DgoAAl
         </div>
 
         <div ref={figureRef} role="region" aria-label="dgoA composition — scroll horizontally for all samples" tabIndex={0} className="relative min-w-0 overflow-x-auto rounded-xl border border-[var(--border)] bg-[var(--surface)] p-2">
-          <svg role="img" aria-label={`dgoA allele composition stacked bars for ${composition.samples.length} samples`} width={chartWidth} height={chartHeight} className="block">
+          <svg role="img" aria-label={`dgoA allele composition stacked bars for ${displaySamples.length} samples`} width={chartWidth} height={chartHeight} className="block">
+            {groupedBands.map((band, bandIdx) => {
+              const bandY = bandIdx * BAND_H;
+              return (
+                <g key={band.levelKey}>
+                  <text x={PAD_L - 6} y={bandY + BAND_H * 0.72} textAnchor="end" fontSize={9} fontWeight={600} fill="var(--text-faint)" style={{ textTransform: 'uppercase', letterSpacing: '0.05em' }}>{band.levelLabel}</text>
+                  {band.cells.map(cell => {
+                    const cellX = PAD_L + cell.start * COL_W;
+                    const cellW = cell.span * COL_W;
+                    const maxChars = Math.max(1, Math.floor((cellW - 8) / 6.5));
+                    const text = cell.label.length > maxChars ? `${cell.label.slice(0, Math.max(1, maxChars - 1))}\u2026` : cell.label;
+                    return (
+                      <g key={cell.key}>
+                        <rect x={cellX + 1} y={bandY + 1} width={cellW - 2} height={BAND_H - 2} rx={2} fill="var(--surface-2)" stroke="var(--border)" strokeWidth={0.75} />
+                        <text x={cellX + cellW / 2} y={bandY + BAND_H * 0.72} textAnchor="middle" fontSize={9} fill="var(--text-faint)">
+                          <title>{`${band.levelLabel}: ${cell.label}\n${cell.span} sample${cell.span === 1 ? '' : 's'}`}</title>
+                          {text}
+                        </text>
+                      </g>
+                    );
+                  })}
+                </g>
+              );
+            })}
             {ticks.map(tick => {
               const y = baseY - tick * PLOT_H;
               return (
@@ -273,16 +473,22 @@ export default function DgoAAlleleComparison({ selected, onPickSamples }: DgoAAl
                 </g>
               );
             })}
-            {composition.samples.map((sample, sampleIndex) => {
+            {displaySamples.map((sample, sampleIndex) => {
               const x = PAD_L + sampleIndex * COL_W + (COL_W - BAR_W) / 2;
               let cursor = baseY;
+              // gh issue #21: exact proportional heights. The old per-segment
+              // Math.max(0.6, …) floor added 0.6 px for every nonzero segment,
+              // so a many-segment bar overflowed the 100% gridline. A running
+              // budget keeps the stack inside the plot and the total truthful.
+              let remaining = PLOT_H;
               return (
                 <g key={sample.id}>
                   <title>{`${sample.sampleId} / seqorder ${sample.seqorder} / ${countFormat.format(sample.total)} reads`}</title>
                   {sample.segments.map(segment => {
                     const group = composition.groups.find(candidate => candidate.id === segment.groupId);
                     const fraction = metric === 'relative' ? segment.relative : segment.count / yMax;
-                    const height = Math.max(0.6, fraction * PLOT_H);
+                    const height = Math.min(remaining, Math.max(0, fraction * PLOT_H));
+                    remaining -= height;
                     const y = cursor - height;
                     cursor = y;
                     const id = segment.groupId;
@@ -460,14 +666,20 @@ export default function DgoAAlleleComparison({ selected, onPickSamples }: DgoAAl
 
             {panelOpen && alignment.rows.length > 0 && (
               <>
-                <div className="overflow-x-auto">
+                <div ref={alignmentViewportRef} className="overflow-x-auto">
                   <div className="min-w-max font-mono text-[12px] leading-5">
-                    <div className="relative h-4 text-[10px] text-[var(--text-soft)]">
-                      {rulerMarks.map(column => (
-                        <span key={column} className="absolute top-0" style={{ left: `${column - safeFrame}ch` }}>
-                          {column + 1}
-                        </span>
-                      ))}
+                    {/* gh issue #23.2: the ruler shares the sequence label
+                        spacer and 12px monospace advance, so ticks line up with
+                        the residue column instead of drifting 160px left. */}
+                    <div className="flex items-start gap-2">
+                      <span className="w-40 shrink-0" aria-hidden="true" />
+                      <div className="relative h-4 text-[var(--text-soft)]">
+                        {rulerMarks.map(column => (
+                          <span key={column} className="absolute top-0" style={{ left: `${column - safeFrame}ch` }}>
+                            <span className="text-[10px] tabular-nums">{column + positionOffset}</span>
+                          </span>
+                        ))}
+                      </div>
                     </div>
                     {visibleRows.map(row => (
                       <div key={row.id} className="flex items-start gap-2">
@@ -518,7 +730,9 @@ export default function DgoAAlleleComparison({ selected, onPickSamples }: DgoAAl
                     Next <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
                   </button>
                   <span className="font-mono">
-                    {alignment.length === 0 ? '0 of 0' : `${safeFrame + 1}-${Math.min(alignment.length, safeFrame + visibleWindow)} of ${alignment.length} ${view === 'aa' ? 'aa' : 'nt'}`}
+                    {alignment.length === 0
+                      ? '0 of 0'
+                      : `${safeFrame + positionOffset}-${Math.min(alignment.length - 1, safeFrame + visibleWindow - 1) + positionOffset} of ${alignment.length} ${view === 'aa' ? 'aa' : 'nt'}`}
                   </span>
                   <span className="text-[var(--text-soft)]">window {visibleWindow} positions</span>
                 </div>
@@ -575,6 +789,27 @@ export default function DgoAAlleleComparison({ selected, onPickSamples }: DgoAAl
               ))}
             </div>
           </div>
+        </div>
+
+        {/* gh issue #22: same sort/group control as the verAB library view. */}
+        <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface-2)] p-2 text-[11px] text-[var(--text-soft)]" data-figure-omit>
+          <span className="lims-label mr-1" title="Samples are sorted by the enabled factors from priority 1 onward. Grouped chart headers use the same order.">Sort and group samples by</span>
+          {sortOrder.map((key, idx) => {
+            const level = SORT_LEVEL_BY_KEY.get(key);
+            return (
+              <span key={key} className="inline-flex items-center gap-0.5 rounded border border-[var(--accent-300)] bg-[var(--accent-50)] py-0.5 pl-1.5 pr-1 text-[var(--accent-700)]">
+                <span className="tabular-nums text-[10px] opacity-70">{idx + 1}.</span>
+                <span>{level?.label ?? key}</span>
+                <button type="button" onClick={() => moveSortLevel(key, -1)} disabled={idx === 0} className="rounded p-0.5 hover:bg-[var(--surface)] disabled:opacity-30" title="Move to higher priority"><ChevronUp className="h-3 w-3" /></button>
+                <button type="button" onClick={() => moveSortLevel(key, 1)} disabled={idx === sortOrder.length - 1} className="rounded p-0.5 hover:bg-[var(--surface)] disabled:opacity-30" title="Move to lower priority"><ChevronDown className="h-3 w-3" /></button>
+                <button type="button" onClick={() => disableSortLevel(key)} disabled={sortOrder.length <= 1} className="rounded p-0.5 hover:bg-[var(--surface)] disabled:opacity-30" title="Disable this sort factor"><X className="h-3 w-3" /></button>
+              </span>
+            );
+          })}
+          {SORT_LEVELS.filter(level => !sortOrder.includes(level.key)).map(level => (
+            <button key={level.key} type="button" onClick={() => enableSortLevel(level.key)} className="lims-toggle !py-1">+ {level.label}</button>
+          ))}
+          <button type="button" onClick={() => setSortOrder(DEFAULT_SORT)} className="lims-btn lims-btn-ghost !py-1">reset</button>
         </div>
 
         <div className="flex flex-wrap items-center gap-2" data-figure-omit>
