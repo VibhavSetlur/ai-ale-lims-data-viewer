@@ -1,6 +1,7 @@
-import { NextResponse } from 'next/server';
+import { NextResponse, type NextRequest } from 'next/server';
 import { runQuery, getDbType, getDbConfig } from '@/lib/db';
 import fs from 'fs';
+import { withRequestProfile } from '../_shared/withProfile';
 
 export interface MirrorInfo {
   driver: 'sqlite' | 'mysql';
@@ -46,7 +47,11 @@ async function safeCount(table: string): Promise<number | null> {
   } catch { return null; }
 }
 
-export async function GET() {
+export async function GET(request: NextRequest) {
+  return withRequestProfile(request, () => produceMirrorInfo());
+}
+
+async function produceMirrorInfo() {
   const cfg = getDbConfig();
   const warnings: string[] = [];
   const info: MirrorInfo = {

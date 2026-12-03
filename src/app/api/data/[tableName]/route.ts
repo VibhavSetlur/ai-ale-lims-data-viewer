@@ -1,7 +1,18 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getTableData, getTableSchema } from '@/lib/db';
+import { withRequestProfile } from '../../_shared/withProfile';
+import { cachedJsonResponse } from '../../_shared/payloadCache';
 
 export async function GET(
+  request: NextRequest,
+  context: { params: Promise<{ tableName: string }> }
+) {
+  // Memory-cached per full query string (+ active DB profile via the db-stat
+  // key), so repeat pages / sorts / filters / searches are served instantly.
+  return withRequestProfile(request, () => cachedJsonResponse('data', request, () => produceData(request, context)));
+}
+
+async function produceData(
   request: NextRequest,
   { params }: { params: Promise<{ tableName: string }> }
 ) {

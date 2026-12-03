@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { runQuery, getDbType } from '@/lib/db';
 import { cachedViewerPayload } from '../_shared/payloadCache';
+import { withRequestProfile } from '../_shared/withProfile';
 
 // OD-vs-transfer growth SERIES, keyed by ALE lineage (sample_name). This is a
 // distinct dataset from /api/mutations: it reads Robotic_OD directly so it can
@@ -107,7 +108,7 @@ interface GrowthSeriesRow {
 // code below; byte-identical contract (sha256 parity per commit). NOTE:
 // `?limit=` is intentionally NOT honored (contract fact, E26 §2).
 export async function GET(req: NextRequest) {
-  return cachedViewerPayload('growth-series', req, () => produceGrowthSeries(req));
+  return withRequestProfile(req, () => cachedViewerPayload('growth-series', req, () => produceGrowthSeries(req)));
 }
 
 async function produceGrowthSeries(req: NextRequest) {

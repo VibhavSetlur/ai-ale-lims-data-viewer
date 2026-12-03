@@ -1,11 +1,16 @@
-import { NextResponse } from 'next/server';
+import { NextResponse, type NextRequest } from 'next/server';
 import { runQuery, getDbType, getDbConfig } from '@/lib/db';
 import fs from 'fs';
+import { withRequestProfile } from '../_shared/withProfile';
 
 // Lightweight liveness + readiness check for nginx upstream and ops monitoring.
 // Returns 200 when the process is up AND the LIMS mirror is reachable,
 // 503 when the DB probe fails. Body is small JSON so it's cheap to poll.
-export async function GET() {
+export async function GET(request: NextRequest) {
+  return withRequestProfile(request, () => produceHealth());
+}
+
+async function produceHealth() {
   const cfg = getDbConfig();
   const start = Date.now();
   let dbOk = false;

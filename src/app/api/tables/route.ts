@@ -1,7 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getTables, getTablesWithCounts } from '@/lib/db';
+import { withRequestProfile } from '../_shared/withProfile';
 
 export async function GET(request: NextRequest) {
+  return withRequestProfile(request, () => produceTables(request));
+}
+
+async function produceTables(request: NextRequest) {
   try {
     const withCounts = request.nextUrl.searchParams.get('withCounts') === '1';
     if (withCounts) {

@@ -1,7 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDbConfig, getDbType, setDbConfig, getTables } from '@/lib/db';
+import { withRequestProfile } from '../_shared/withProfile';
 
-export async function GET() {
+export async function GET(request: NextRequest) {
+  return withRequestProfile(request, () => produceConfig());
+}
+
+async function produceConfig() {
   const config = getDbConfig();
   const dbType = getDbType();
   let tables: string[] = [];

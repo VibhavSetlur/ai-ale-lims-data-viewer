@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { getDbType, getTableSchema, runQuery } from '@/lib/db';
 import { cachedViewerPayload } from '../_shared/payloadCache';
+import { withRequestProfile } from '../_shared/withProfile';
 
 const q = (name: string) => getDbType() === 'mysql' ? `\`${name.replace(/`/g, '``')}\`` : `"${name.replace(/"/g, '""')}"`;
 async function tableExists(name: string) {
@@ -15,10 +16,13 @@ async function tableExists(name: string) {
 // Phase 2.6 (E26/P1): cached viewer payload — unchanged producer below,
 // byte-identical contract (sha256 parity per commit).
 export async function GET(req: NextRequest) {
-  return cachedViewerPayload('dgoa-alleles', req, () => produceDgoaAlleles());
+  return withRequestProfile(req, () => {
+    const experiment = req.nextUrl.searchParams.get('experiment')?.trim() || null;
+    return cachedViewerPayload('dgoa-alleles', req, () => produceDgoaAlleles(experiment));
+  });
 }
 
-async function produceDgoaAlleles() {
+async function produceDgoaAlleles(experiment: string | null) {
   try {
     if (!await tableExists('dgoA_lib_variants') || !await tableExists('dgoA_alleles')) {
       return NextResponse.json({ variants: [], measurements: [], warnings: ['dgoA allele measurement tables are unavailable in this snapshot.'], source: { available: false } });
@@ -47,9 +51,11 @@ async function produceDgoaAlleles() {
       FROM ${q('dgoA_lib_variants')} v
       JOIN ${q('dgoA_alleles')} a ON a.${q('DNAseq_native')} = v.${q('DNAseq')} AND COALESCE(a.${q('deleted')}, 0) = 0
       WHERE COALESCE(v.${q('deleted')}, 0) = 0 AND COALESCE(v.${q('Count')}, 0) > 0
+        ${experiment ? `AND EXISTS (SELECT 1 FROM ${q('Seq_samples')} ss WHERE ss.${q('Sequencing_sample')} = v.${q('Seqsample')} AND COALESCE(ss.${q('deleted')}, 0) = 0 AND ss.${q('Experiment')} = ?)` : ''}
       GROUP BY v.${q('Seqsample')}, v.${q('Seqorder')}, v.${q('Transformation_library')},
-               a.${q('Allele_DNA_index')}, a.${q('Allele_AA_index')}, a.${alleleLabel}, a.${aaLabel}, v.${q('DNAseq')}, v.${q('AAseq')}`);
-    const variantsById = new Map<string, { id: string; dnaId: string; aaId: string; dnaLabel: string; aaLabel: string; dnaSequence?: string; aaSequence?: string }>();
+               a.${q('Allele_DNA_index')}, a.${q('Allele_AA_index')}, a.${alleleLabel}, a.${aaLabel}, v.${q('DNAseq')}, v.${q('AAseq')}`,
+      experiment ? [experiment] : undefined,
+    );    const variantsById = new Map<string, { id: string; dnaId: string; aaId: string; dnaLabel: string; aaLabel: string; dnaSequence?: string; aaSequence?: string }>();
     const measurements = rows.map(row => {
       const dnaId = String(row.dnaId); const aaId = String(row.aaId ?? dnaId);
       variantsById.set(dnaId, { id: dnaId, dnaId, aaId, dnaLabel: String(row.dnaLabel || dnaId), aaLabel: String(row.aaLabel || aaId), dnaSequence: typeof row.dnaSequence === 'string' ? row.dnaSequence : undefined, aaSequence: typeof row.aaSequence === 'string' ? row.aaSequence : undefined });

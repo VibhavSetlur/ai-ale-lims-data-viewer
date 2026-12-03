@@ -30,6 +30,7 @@
  * Disk tier (P2) lives in the same module behind ENABLE_DISK_TIER.
  */
 import { createHash } from 'crypto';
+import { gzipSync } from 'zlib';
 import fs from 'fs';
 import path from 'path';
 import { NextResponse, type NextRequest } from 'next/server';
@@ -40,6 +41,7 @@ interface CachedPayload {
   headers: Record<string, string>;
   body: string; // pre-serialized JSON
   etag: string;
+  bodyGz?: Buffer; // lazily-computed gzip variant of body (memory only, never serialized)
 }
 
 interface MemorySlot {
@@ -48,7 +50,10 @@ interface MemorySlot {
 }
 
 const memory = new Map<string, MemorySlot>();
-const MAX_ENTRIES = 128;
+const MAX_ENTRIES = 512;
+
+// Bodies smaller than this are not worth a gzip pass.
+const GZIP_MIN_BYTES = 1024;
 
 /** Freshness key for an explicit sqlite path: path + mtimeMs + size. */
 export function dbKeyForPath(sqlitePath: string): string {
@@ -83,6 +88,18 @@ function respond(p: CachedPayload, req: NextRequest): NextResponse {
   if (inm && inm.split(',').map((s) => s.trim()).includes(p.etag)) {
     return new NextResponse(null, { status: 304, headers });
   }
+  // Next.js does not compress route-handler responses (they carry
+  // `cache-control: private, no-store`), so the multi-MB viewer payloads went
+  // out uncompressed even in production. Compress here, memoized on the cached
+  // entry so repeat requests are a Buffer hand-off.
+  const wantsGz = (req.headers.get('accept-encoding') || '').includes('gzip');
+  if (wantsGz && p.body.length >= GZIP_MIN_BYTES) {
+    if (!p.bodyGz) p.bodyGz = gzipSync(p.body, { level: 6 });
+    headers['content-encoding'] = 'gzip';
+    headers['vary'] = 'accept-encoding';
+    return new NextResponse(p.bodyGz as unknown as BodyInit, { status: p.status, headers });
+  }
+  if (p.body.length >= GZIP_MIN_BYTES) headers['vary'] = 'accept-encoding';
   return new NextResponse(p.body, { status: p.status, headers });
 }
 

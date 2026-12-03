@@ -10,6 +10,7 @@ import {
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import { IS_STATIC } from '../lib/dataSource';
+import { fetchDataMode } from '../lib/dataMode';
 import ViewerNotice from './ViewerNotice';
 import Tooltip from './viewers/Tooltip';
 
@@ -295,7 +296,7 @@ export default function DataTable({ tableName }: DataTableProps) {
           return;
         }
         const params = buildQueryString(true);
-        const res = await fetch(`/api/data/${encodeURIComponent(tableName)}?${params.toString()}`);
+        const res = await fetchDataMode(`/api/data/${encodeURIComponent(tableName)}?${params.toString()}`);
         if (cancelled) return;
         const json = await res.json();
         if (!res.ok) { setError(json.error || 'Failed to fetch data'); setLoading(false); return; }
@@ -451,7 +452,7 @@ export default function DataTable({ tableName }: DataTableProps) {
         setDistinctCache(p => ({ ...p, [column]: { values, truncated: values.length >= 200 } }));
         return;
       }
-      const res = await fetch(`/api/distinct/${encodeURIComponent(tableName)}?column=${encodeURIComponent(column)}&limit=200`);
+      const res = await fetchDataMode(`/api/distinct/${encodeURIComponent(tableName)}?column=${encodeURIComponent(column)}&limit=200`);
       const json = await res.json();
       if (!res.ok) return;
       setDistinctCache(p => ({ ...p, [column]: { values: json.values || [], truncated: !!json.truncated } }));
@@ -509,12 +510,17 @@ export default function DataTable({ tableName }: DataTableProps) {
         params.set('columns', visible.join(','));
       }
       const url = `/api/export/${encodeURIComponent(tableName)}?${params.toString()}`;
+      const res = await fetchDataMode(url);
+      if (!res.ok) throw new Error(`Export failed (${res.status})`);
+      const blob = await res.blob();
+      const blobUrl = URL.createObjectURL(blob);
       const a = document.createElement('a');
-      a.href = url;
+      a.href = blobUrl;
       a.download = `${tableName}.csv`;
       document.body.appendChild(a);
       a.click();
       a.remove();
+      URL.revokeObjectURL(blobUrl);
     } finally {
       setTimeout(() => setExporting(false), 500);
     }

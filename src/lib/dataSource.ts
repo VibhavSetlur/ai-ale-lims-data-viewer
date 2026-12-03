@@ -65,6 +65,29 @@ function apiUrlToKey(apiUrl: string): string | null {
   return null;
 }
 
+async function fetchBakedArtifact(entry: ManifestEntry): Promise<Response> {
+  const version = entry.hash ? `?v=${entry.hash}` : '';
+  // Prefer the gzip artifact when the browser can decompress it: prebake writes
+  // both, and the trimmed mutations payload drops from 3.16 MB to 504 KB. The
+  // plain file remains the fallback for older browsers and for hosts that
+  // already serve the .json with Content-Encoding.
+  if (entry.gz && typeof DecompressionStream !== 'undefined') {
+    try {
+      const gzResponse = await fetch(`${DATA_DIR}/${entry.gz}${version}`);
+      if (gzResponse.ok) {
+        const bytes = await gzResponse.arrayBuffer();
+        const text = await new Response(
+          new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip')),
+        ).text();
+        return new Response(text, { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+    } catch {
+      // fall through to the plain artifact
+    }
+  }
+  return fetch(`${DATA_DIR}/${entry.file}${version}`);
+}
+
 /**
  * Drop-in replacement for `fetch('/api/...')` used by the curated views.
  * In server mode it is a plain fetch. In static mode it resolves the baked file.
@@ -88,10 +111,7 @@ export async function fetchData(apiUrl: string, init?: RequestInit): Promise<Res
       status: 404, headers: { 'content-type': 'application/json' },
     });
   }
-  // Prefer plain .json (universally served). The .gz exists for hosts that map
-  // Content-Encoding; we fetch the plain file to avoid double-decompression bugs.
-  const version = entry.hash ? `?v=${entry.hash}` : '';
-  const response = await fetch(`${DATA_DIR}/${entry.file}${version}`);
+  const response = await fetchBakedArtifact(entry);
   if (!response.ok || !key.match(/^(mutations__all|growth-series__all)$/)) return response;
   // The complete global payload is baked once. Filter it client-side for static
   // experiment selections instead of requiring one expensive artifact per assay.

@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { runQuery } from '@/lib/db';
 import type { PlateDesignSuggestionsResponse } from '@/lib/plateDesign';
 import { cachedViewerPayload } from '../../_shared/payloadCache';
+import { withRequestProfile } from '../../_shared/withProfile';
 
 type FactorRow = { experiment: string | null; media: string | null; strain: string | null; transformingDNA: string | null; sampleName: string | null };
 
@@ -24,7 +25,7 @@ const hasTable = async (name: string) => (await runQuery<{ present: number }>("S
 // Phase 2.6 (E26/P1): cached viewer payload — unchanged producer below,
 // byte-identical contract (sha256 parity per commit).
 export async function GET(req: NextRequest) {
-  return cachedViewerPayload('plate-design/factors', req, () => producePlateFactors());
+  return withRequestProfile(req, () => cachedViewerPayload('plate-design/factors', req, () => producePlateFactors()));
 }
 
 async function producePlateFactors() {

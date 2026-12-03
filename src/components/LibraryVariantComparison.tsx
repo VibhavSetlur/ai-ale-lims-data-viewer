@@ -247,7 +247,7 @@ function InfoPopover({ title, children, align = 'left' }: { title: string; child
   );
 }
 
-export default function LibraryVariantComparison({ samples, selected, loading: samplesLoading, onPickSamples }: { samples: MutationSample[]; selected: Set<string>; loading?: boolean; onPickSamples?: () => void }) {
+export default function LibraryVariantComparison({ samples, selected, loading: samplesLoading, onPickSamples, experiment = '' }: { samples: MutationSample[]; selected: Set<string>; loading?: boolean; onPickSamples?: () => void; experiment?: string }) {
   const [dataset, setDataset] = useState<LibraryVariantDataset | null>(null);
   const [loading, setLoading] = useState(true);
   const [retry, setRetry] = useState(0);
@@ -278,7 +278,7 @@ export default function LibraryVariantComparison({ samples, selected, loading: s
   useEffect(() => {
     let alive = true;
     setLoading(true); setError(null); setDataset(null);
-    fetchDataMode('/api/library-variants')
+    fetchDataMode(experiment ? `/api/library-variants?experiment=${encodeURIComponent(experiment)}` : '/api/library-variants')
       .then(async response => {
         const json: unknown = await response.json();
         const payload = json as LibraryVariantDataset;
@@ -290,7 +290,7 @@ export default function LibraryVariantComparison({ samples, selected, loading: s
       })
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
-  }, [retry]);
+  }, [retry, experiment]);
 
   const selectedSamples = useMemo(
     () => samples.filter(sample => selected.has(sample.id)).sort(compareSamples(sortOrder)),

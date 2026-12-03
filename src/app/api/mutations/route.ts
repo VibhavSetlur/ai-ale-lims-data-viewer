@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { runQuery } from '@/lib/db';
 import { cachedViewerPayload } from '../_shared/payloadCache';
+import { withRequestProfile } from '../_shared/withProfile';
 import {
   buildSamplesSql, MUTATIONS_SQL, EXPERIMENT_SCOPE_SQL, buildAllExperimentsSql,
   REGISTRY_COUNTS_SQL, OD_MEASUREMENTS_SQL, ROBOTIC_OD_SQL, COPY_NUMBERS_SQL,
@@ -23,7 +24,7 @@ export type { MutationSample, MutationRow, MutationDetail, RegistrySummary, Muta
 // NOT honored — the historical route ignores it and honoring it would change
 // the payload (contract fact, E26 §2).
 export async function GET(req: NextRequest) {
-  return cachedViewerPayload('mutations', req, () => produceMutations(req));
+  return withRequestProfile(req, () => cachedViewerPayload('mutations', req, () => produceMutations(req)));
 }
 
 async function produceMutations(req: NextRequest) {

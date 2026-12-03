@@ -2,6 +2,7 @@ import Database from 'better-sqlite3';
 import mysql from 'mysql2/promise';
 import path from 'path';
 import { loadEnvConfig } from '@next/env';
+import { currentDataProfile } from './dataProfile';
 
 loadEnvConfig(process.cwd());
 
@@ -33,7 +34,9 @@ function parseMysqlUrl(url: string): { host: string; port: number; user: string;
 }
 
 const mysqlUrl = process.env.MYSQL_URL ? parseMysqlUrl(process.env.MYSQL_URL) : null;
-let config: DbConfig = {
+
+// The full/private mirror is the historical single-database configuration.
+const fullConfig: DbConfig = {
   type: mysqlUrl ? 'mysql' : 'sqlite',
   sqlitePath: path.resolve(process.cwd(), process.env.SQLITE_PATH || 'data/lims_mirror.backup.db'),
   mysqlHost: mysqlUrl?.host ?? process.env.MYSQL_HOST ?? 'localhost',
@@ -43,14 +46,42 @@ let config: DbConfig = {
   mysqlDatabase: mysqlUrl?.database ?? process.env.MYSQL_DATABASE ?? 'lims',
 };
 
-let sqliteDb: Database.Database | null = null;
+// The public/trimmed snapshot is always a local SQLite file. Pointing this at
+// the full mirror would defeat the entire public/private split, so the public
+// profile never inherits MYSQL_* configuration.
+const publicConfig: DbConfig = {
+  type: 'sqlite',
+  sqlitePath: path.resolve(process.cwd(), process.env.SQLITE_PATH_PUBLIC || 'data/lims_TFMN1_indexed.db'),
+  mysqlHost: '',
+  mysqlPort: 0,
+  mysqlUser: '',
+  mysqlPassword: '',
+  mysqlDatabase: '',
+};
+
+function activeDbConfig(): DbConfig {
+  return currentDataProfile() === 'public' ? publicConfig : fullConfig;
+}
+
+// Keep the existing `config.<field>` read sites profile-aware without threading
+// a parameter through every helper. Writes go through setDbConfig() below.
+const config: DbConfig = new Proxy({} as DbConfig, {
+  get(_target, prop: string) {
+    return (activeDbConfig() as unknown as Record<string, unknown>)[prop];
+  },
+  has(_target, prop: string) {
+    return prop in activeDbConfig();
+  },
+});
+
 let mysqlPool: mysql.Pool | null = null;
 let configVersion = 0;
 
 // Per-path caches for a read-only mirror (schema + unfiltered row counts are
-// stable within a process). Cleared when the connection/path changes.
-let tablesCache: string[] | null = null;
-let tablesCacheKey = '';
+// stable within a process). The server can have both the full and public
+// databases open at once, so every cache key carries the SQLite path.
+const sqliteDbs = new Map<string, Database.Database>();
+const tablesCache = new Map<string, string[]>();
 const countCache = new Map<string, number>();
 
 function needsPoolReset(partial: Partial<DbConfig>): boolean {
@@ -63,58 +94,58 @@ export function getDbType(): DbType {
 }
 
 export function getDbConfig(): DbConfig {
-  return { ...config };
+  return { ...activeDbConfig() };
 }
 
 export function setDbConfig(partial: Partial<DbConfig>): void {
   const changed = needsPoolReset(partial);
-  if ((partial.type && partial.type !== config.type) || changed) {
+  if ((partial.type && partial.type !== fullConfig.type) || changed) {
     closeConnections();
   }
-  config = { ...config, ...partial };
+  Object.assign(fullConfig, partial);
   if (changed) configVersion++;
 }
 
 function closeConnections(): void {
-  if (sqliteDb) {
-    try { sqliteDb.close(); } catch {}
-    sqliteDb = null;
+  for (const db of sqliteDbs.values()) {
+    try { db.close(); } catch {}
   }
+  sqliteDbs.clear();
   if (mysqlPool) {
     try { mysqlPool.end(); } catch {}
     mysqlPool = null;
   }
-  tablesCache = null;
-  tablesCacheKey = '';
+  tablesCache.clear();
   countCache.clear();
 }
 
-let lastSqlitePath = '';
 function getSqliteDb(): Database.Database {
-  if (!sqliteDb || lastSqlitePath !== config.sqlitePath) {
-    if (sqliteDb) { try { sqliteDb.close(); } catch {} }
-    sqliteDb = new Database(config.sqlitePath, { readonly: true, fileMustExist: false });
-    // changing the file invalidates per-path caches
-    tablesCache = null;
-    tablesCacheKey = '';
-    countCache.clear();
-    // Performance pragmas for a large (250MB+) read-only mirror. Without these,
-    // every COUNT(*)/scan hits disk page-by-page and a 50-row query can take
-    // 30-60s on a cold cache. mmap + a generous page cache keep hot pages in
-    // memory so repeat queries are fast.
-    try {
-      sqliteDb.pragma('journal_mode = OFF');        // read-only: no journal needed
-      sqliteDb.pragma('synchronous = OFF');
-      sqliteDb.pragma('temp_store = MEMORY');
-      sqliteDb.pragma('cache_size = -262144');      // ~256MB page cache (negative = KiB)
-      sqliteDb.pragma('mmap_size = 536870912');     // 512MB memory-mapped I/O
-      sqliteDb.pragma('busy_timeout = 5000');
-    } catch {
-      // Pragmas are best-effort; a failure here must not break queries.
-    }
-    lastSqlitePath = config.sqlitePath;
+  const cfg = activeDbConfig();
+  if (cfg.type !== 'sqlite') {
+    throw new Error(`SQLite database requested while ${cfg.type} is configured`);
   }
-  return sqliteDb;
+  const existing = sqliteDbs.get(cfg.sqlitePath);
+  if (existing) return existing;
+
+  // fileMustExist: fail closed — a missing public snapshot must never silently
+  // create an empty DB (or fall back to the full mirror).
+  const database = new Database(cfg.sqlitePath, { readonly: true, fileMustExist: true });
+  // Performance pragmas for a large (250MB+) read-only mirror. Without these,
+  // every COUNT(*)/scan hits disk page-by-page and a 50-row query can take
+  // 30-60s on a cold cache. mmap + a generous page cache keep hot pages in
+  // memory so repeat queries are fast.
+  try {
+    database.pragma('journal_mode = OFF');        // read-only: no journal needed
+    database.pragma('synchronous = OFF');
+    database.pragma('temp_store = MEMORY');
+    database.pragma('cache_size = -262144');      // ~256MB page cache (negative = KiB)
+    database.pragma('mmap_size = 536870912');     // 512MB memory-mapped I/O
+    database.pragma('busy_timeout = 5000');
+  } catch {
+    // Pragmas are best-effort; a failure here must not break queries.
+  }
+  sqliteDbs.set(cfg.sqlitePath, database);
+  return database;
 }
 
 let lastConfigVersion = -1;
@@ -137,6 +168,10 @@ function getMySqlPool(): mysql.Pool {
 
 function quoteIdent(name: string): string {
   return config.type === 'mysql' ? `\`${name.replace(/`/g, '``')}\`` : `"${name.replace(/"/g, '""')}"`;
+}
+
+function countCacheKey(sqlitePath: string, key: string): string {
+  return `${sqlitePath}\u0000${key}`;
 }
 
 import type { RowDataPacket } from 'mysql2/promise';
@@ -179,15 +214,17 @@ export async function getTables(): Promise<string[]> {
 
   // Cache the table list per sqlite path: a read-only mirror's schema never
   // changes within a process, and this is called on every data/schema/distinct
-  // request. Avoids a sqlite_master scan per request.
-  if (tablesCache && tablesCacheKey === config.sqlitePath) return tablesCache;
+  // request. Avoids a sqlite_master scan per request. The full and public
+  // databases are cached independently.
+  const cachedTables = tablesCache.get(config.sqlitePath);
+  if (cachedTables) return cachedTables;
   const database = getSqliteDb();
   const stmt = database.prepare(
     "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
   );
-  tablesCache = (stmt.all() as { name: string }[]).map(t => t.name);
-  tablesCacheKey = config.sqlitePath;
-  return tablesCache;
+  const names = (stmt.all() as { name: string }[]).map(t => t.name);
+  tablesCache.set(config.sqlitePath, names);
+  return names;
 }
 
 export async function getTablesWithCounts(): Promise<TableInfo[]> {
@@ -209,13 +246,14 @@ export async function getTablesWithCounts(): Promise<TableInfo[]> {
   const database = getSqliteDb();
   for (const t of tables) {
     try {
+      const cacheKey = countCacheKey(config.sqlitePath, t);
       let c: number;
-      if (countCache.has(t)) {
-        c = countCache.get(t)!;
+      if (countCache.has(cacheKey)) {
+        c = countCache.get(cacheKey)!;
       } else {
         const row = database.prepare(`SELECT COUNT(*) as c FROM ${quoteIdent(t)}`).get() as { c: number };
         c = Number(row.c) || 0;
-        countCache.set(t, c);
+        countCache.set(cacheKey, c);
       }
       results.push({ name: t, rowCount: c });
     } catch {
@@ -522,30 +560,46 @@ export async function getTableData({
   }
 
   const database = getSqliteDb();
-  const dataQuery = `SELECT ${projection} FROM ${qi} ${whereClause} ${orderClause} LIMIT ? OFFSET ?`;
   const countQuery = `SELECT COUNT(*) as count FROM ${qi} ${whereClause}`;
 
-  const dataStmt = database.prepare(dataQuery);
-
-  // COUNT(*) is a full scan on big tables (Mutations ~223k, Robotic_OD ~141k).
-  // For unfiltered queries the count is stable for a read-only mirror, so cache
-  // it per table and reuse across pagination/sort (sort/offset don't change it).
-  // Two cacheable shapes: a truly unfiltered count (key=tableName, shared with
-  // getTablesWithCounts) and the default hide-deleted view whose only clause is
-  // `deleted = 0` (separate key so it never collides with the full count).
+  // COUNT(*) is a full scan on big tables (Mutations ~360k, Robotic_OD ~235k),
+  // and running it as a separate statement scans the table twice for every
+  // filtered/searched page. Instead, compute the filtered total in the same
+  // pass as the page rows via a window function. Edge case: an empty page
+  // (offset past the end) carries no rows, so the window count is unavailable
+  // and we fall back to a standalone COUNT(*) for that request only.
   const isTrulyUnfiltered = params.length === 0 && whereClause === '';
   const isHideDeletedOnly = params.length === 0 && hideDeleted && whereClause === 'WHERE "deleted" = 0';
-  const cacheKey = isTrulyUnfiltered ? tableName : (isHideDeletedOnly ? `${tableName}\u0000live` : null);
-  let totalCount: number;
-  if (cacheKey && countCache.has(cacheKey)) {
-    totalCount = countCache.get(cacheKey)!;
-  } else {
-    const countStmt = database.prepare(countQuery);
-    totalCount = (countStmt.get(...params) as { count: number }).count;
-    if (cacheKey) countCache.set(cacheKey, totalCount);
-  }
+  // The full and public databases have different row counts for the same table
+  // name, so the cache key must include the active SQLite path.
+  const cacheKey = isTrulyUnfiltered
+    ? countCacheKey(config.sqlitePath, tableName)
+    : (isHideDeletedOnly ? countCacheKey(config.sqlitePath, `${tableName}\u0000live`) : null);
 
-  const rows = dataStmt.all(...params, effectiveLimit, effectiveOffset);
+  let totalCount: number | null = cacheKey && countCache.has(cacheKey) ? countCache.get(cacheKey)! : null;
+
+  let rows: Record<string, unknown>[];
+  if (totalCount === null && !cacheKey) {
+    // Single-pass: filtered total rides along with the page rows.
+    const singlePassQuery = `SELECT COUNT(*) OVER () AS __lims_total__, ${projection} FROM ${qi} ${whereClause} ${orderClause} LIMIT ? OFFSET ?`;
+    const pageRows = database.prepare(singlePassQuery).all(...params, effectiveLimit, effectiveOffset) as (Record<string, unknown> & { __lims_total__: number })[];
+    if (pageRows.length > 0) {
+      totalCount = Number(pageRows[0].__lims_total__);
+      rows = pageRows.map(r => { const { __lims_total__, ...rest } = r; return rest; });
+    } else {
+      const countStmt = database.prepare(countQuery);
+      totalCount = Number((countStmt.get(...params) as { count: number }).count);
+      rows = [];
+    }
+  } else {
+    if (totalCount === null) {
+      const countStmt = database.prepare(countQuery);
+      totalCount = Number((countStmt.get(...params) as { count: number }).count);
+      countCache.set(cacheKey!, totalCount);
+    }
+    const dataQuery = `SELECT ${projection} FROM ${qi} ${whereClause} ${orderClause} LIMIT ? OFFSET ?`;
+    rows = database.prepare(dataQuery).all(...params, effectiveLimit, effectiveOffset) as Record<string, unknown>[];
+  }
 
   return {
     rows,

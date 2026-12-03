@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server';
 import { getTableData, getTableSchema } from '@/lib/db';
+import { withRequestProfile } from '../../_shared/withProfile';
 
 function csvEscape(v: unknown): string {
   if (v === null || v === undefined) return '';
@@ -22,6 +23,13 @@ function csvEscape(v: unknown): string {
 }
 
 export async function GET(
+  request: NextRequest,
+  context: { params: Promise<{ tableName: string }> }
+) {
+  return withRequestProfile(request, () => produceExport(request, context));
+}
+
+async function produceExport(
   request: NextRequest,
   { params }: { params: Promise<{ tableName: string }> }
 ) {

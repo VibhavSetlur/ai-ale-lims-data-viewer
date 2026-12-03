@@ -1,7 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDistinctValues } from '@/lib/db';
+import { withRequestProfile } from '../../_shared/withProfile';
+import { cachedJsonResponse } from '../../_shared/payloadCache';
 
 export async function GET(
+  request: NextRequest,
+  context: { params: Promise<{ tableName: string }> }
+) {
+  return withRequestProfile(request, () => cachedJsonResponse('distinct', request, () => produceDistinct(request, context)));
+}
+
+async function produceDistinct(
   request: NextRequest,
   { params }: { params: Promise<{ tableName: string }> }
 ) {

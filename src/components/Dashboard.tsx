@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import dynamic from 'next/dynamic';
 import { fetchData, IS_STATIC, BASE_PATH } from '../lib/dataSource';
+import { fetchDataMode } from '../lib/dataMode';
 import { getDataMode, setDataMode, getApprovedUser, setApprovedUser, onDataModeChange, validateApproval, defaultDataMode, type DataMode } from '../lib/dataMode';
 import { DEPLOYMENT_CHANNELS, type BuildInfo, type DeploymentChannel } from '../lib/buildInfo';
 import { releaseNotes } from '../lib/releaseNotes';
@@ -74,6 +75,7 @@ interface ManifestInfo {
   generatedAt?: string;
   source?: string;
   snapshot?: {
+    path?: string;
     at?: string;
     sha256?: string;
     bytes?: number;
@@ -352,8 +354,8 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
     setTablesLoading(true);
     try {
       const [cfgRes, tblRes] = await Promise.all([
-        fetchData('/api/config'),
-        fetchData('/api/tables?withCounts=1'),
+        fetchDataMode('/api/config'),
+        fetchDataMode('/api/tables?withCounts=1'),
       ]);
       const cfg = await cfgRes.json();
       const tbl = await tblRes.json();
@@ -374,23 +376,23 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
   };
 
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- Starts the initial external data request.
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- Refetches tables when the data profile changes.
     refreshTables();
 
-  }, []);
+  }, [dataModeEpoch]);
 
   const refreshMirror = async () => {
     try {
-      const r = await fetchData('/api/mirror-info');
+      const r = await fetchDataMode('/api/mirror-info');
       if (!r.ok) return;
       const j: MirrorInfo = await r.json();
       setMirrorInfo(j);
     } catch {}
   };
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- Starts external mirror metadata refresh.
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- Refetches mirror metadata when the profile changes.
     refreshMirror();
-  }, [dbType]);
+  }, [dbType, dataModeEpoch]);
 
   useEffect(() => {
     if (!showMirror) return;
@@ -425,7 +427,7 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
   const [showSnapshot, setShowSnapshot] = useState(false);
   const snapshotRef = useRef<HTMLDivElement>(null);
   const [showApprove, setShowApprove] = useState(false);
-  const [approveName, setApproveName] = useState('');
+  const [approvePassword, setApprovePassword] = useState('');
   const [approveError, setApproveError] = useState<string | null>(null);
   const [healthInfo, setHealthInfo] = useState<{ driver?: string; bytes?: number } | null>(null);
   useModalDialog(showSnapshot, () => setShowSnapshot(false));
@@ -442,14 +444,14 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
   useEffect(() => {
     if (IS_STATIC) return;
     let cancelled = false;
-    fetchData('/api/health')
+    fetchDataMode('/api/health')
       .then(async r => (r.ok ? r.json() : null))
       .then(j => {
         if (!cancelled && j && j.db) setHealthInfo({ driver: j.db.driver, bytes: j.db.size_bytes });
       })
       .catch(() => {});
     return () => { cancelled = true; };
-  }, []);
+  }, [dataModeEpoch]);
 
   const openApprove = () => {
     setApproveError(null);
@@ -457,21 +459,22 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
     setShowApprove(true);
   };
   const approve = () => {
-    const result = validateApproval(approveName, APPROVED_USERS);
+    const result = validateApproval(approvePassword, APPROVED_USERS);
     if (!result.ok) {
       // The approved list is never revealed — the only failure signal is this line.
-      setApproveError('Username is not on the approved list.');
+      setApproveError('Password not recognized.');
       return;
     }
     setApprovedUser(result.as);
     setDataMode('full'); // dispatches the mode event -> epoch bump -> refetch
     setShowApprove(false);
-    setApproveName('');
+    setApprovePassword('');
     setApproveError(null);
   };
 
   useEffect(() => {
-    if (!showChangesPanel || !IS_STATIC) return;
+    // Small manifest; the snapshot control needs it in every build/mode to name
+    // the prebaked dataset (the Changes panel is static-only but reuses it).
     let cancelled = false;
     fetch(manifestUrl)
       .then(async (res) => {
@@ -491,7 +494,7 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
         }
       });
     return () => { cancelled = true; };
-  }, [manifestUrl, showChangesPanel]);
+  }, [manifestUrl]);
 
   // Close db switcher on outside click
   useEffect(() => {
@@ -513,6 +516,13 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
   };
 
   const switchDatabase = async (type: DbType) => {
+    // The database switcher configures the private, full view's server
+    // connection. Public mode is a fixed prebaked snapshot and must not be able
+    // to repoint the server at the full DB.
+    if (dataMode !== 'full') {
+      setSwitchError('Switch to full view before changing the server database.');
+      return;
+    }
     setSwitching(true);
     setSwitchError(null);
     try {
@@ -524,7 +534,7 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
         body.mysqlPassword = mysqlPassword;
         body.mysqlDatabase = mysqlDatabase;
       }
-      const res = await fetch('/api/config', {
+      const res = await fetchDataMode('/api/config', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
@@ -562,8 +572,20 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
   const totalRows = useMemo(() => tables.reduce((acc, t) => acc + (t.rowCount || 0), 0), [tables]);
   const manifestFiles = manifestInfo?.files ?? {};
   const dataVersion = mirrorInfo?.snapshot_at || mirrorInfo?.mtime;
-  // Snapshot button label: mirror snapshot time, falling back to the static manifest date.
-  const snapshotDate = dataVersion || manifestInfo?.snapshot?.at || manifestInfo?.generatedAt;
+  const publicSnapshot = manifestInfo?.snapshot;
+  // The snapshot control must name the data the selected mode actually serves:
+  // public mode reads the prebaked trimmed snapshot, full mode reads the live
+  // full mirror. Showing the full mirror path/date while Public is selected was
+  // misleading (gh issue user report: public/private snapshot switch).
+  const showingPublic = !IS_STATIC && dataMode === 'trim';
+  const activeDataset = IS_STATIC
+    ? (manifestInfo?.source || 'prebaked static snapshot')
+    : showingPublic
+      ? (publicSnapshot?.path || manifestInfo?.source || 'prebaked public snapshot')
+      : (mirrorInfo?.path || 'live LIMS mirror');
+  const snapshotDate = showingPublic
+    ? (publicSnapshot?.at || manifestInfo?.generatedAt)
+    : (dataVersion || publicSnapshot?.at || manifestInfo?.generatedAt);
 
   return (
     <div className="flex flex-col h-full w-full">
@@ -659,9 +681,11 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
               <div role="dialog" aria-modal="true" aria-label="Data snapshot" className="absolute right-0 top-full mt-1 w-80 bg-[var(--surface)] rounded-lg border border-[var(--border)] z-50 p-3 text-[11.5px] text-[var(--text)] lims-popover">
                 <h3 className="text-xs font-semibold text-[var(--text)] mb-2">Data snapshot</h3>
                 <div className="space-y-1">
-                  <div className="break-all"><span className="text-[var(--text-soft)]">Dataset:</span> <span className="lims-id">{IS_STATIC ? (manifestInfo?.source || 'prebaked static snapshot') : (mirrorInfo?.path || 'live LIMS mirror')}</span></div>
+                  <div className="break-all"><span className="text-[var(--text-soft)]">Dataset:</span> <span className="lims-id">{activeDataset}</span></div>
                   <div><span className="text-[var(--text-soft)]">Snapshot:</span> <span className="lims-id tabular-nums">{formatSnapshot(snapshotDate)}</span></div>
-                  {!IS_STATIC && healthInfo && (
+                  {showingPublic ? (
+                    <div className="break-all"><span className="text-[var(--text-soft)]">Prebaked:</span> <span className="lims-id">{typeof publicSnapshot?.bytes === 'number' ? `${(publicSnapshot.bytes / 1048576).toFixed(1)} MB` : '—'}{publicSnapshot?.sha256 ? ` · ${publicSnapshot.sha256.slice(0, 12)}` : ''}</span></div>
+                  ) : !IS_STATIC && healthInfo && (
                     <div><span className="text-[var(--text-soft)]">Database:</span> <span className="lims-id">{healthInfo.driver}{typeof healthInfo.bytes === 'number' ? ` · ${(healthInfo.bytes / 1048576).toFixed(1)} MB` : ''}</span></div>
                   )}
                   <div><span className="text-[var(--text-soft)]">Mode:</span> <span className="font-semibold">{dataMode === 'full' ? 'Full' : 'Public'}</span></div>
@@ -670,18 +694,18 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
                   <div className="lims-label mb-1">Full view</div>
                   {dataMode === 'full' ? (
                     <div className="space-y-1.5">
-                      <p className="text-[11px] text-[var(--text-soft)]">Full view active{approvedUser ? ` as ${approvedUser}` : ''}.</p>
+                      <p className="text-[11px] text-[var(--text-soft)]">Full view active — private dataset, this session only.</p>
                       <button type="button" className="lims-btn lims-btn-ghost w-full justify-center" onClick={() => { setDataMode('trim'); setShowSnapshot(false); }}>Switch to public view</button>
                     </div>
                   ) : approvedUser ? (
                     <div className="space-y-1.5">
-                      <p className="text-[11px] text-[var(--text-soft)]">Public view active — approved as {approvedUser}.</p>
-                      <button type="button" className="lims-btn lims-btn-primary w-full justify-center" onClick={() => { setDataMode('full'); setShowSnapshot(false); }}>Resume full view as {approvedUser}</button>
+                      <p className="text-[11px] text-[var(--text-soft)]">Public view active. Full view is unlocked for this session.</p>
+                      <button type="button" className="lims-btn lims-btn-primary w-full justify-center" onClick={() => { setDataMode('full'); setShowSnapshot(false); }}>Resume full view</button>
                     </div>
                   ) : (
                     <div className="space-y-1.5">
-                      <p className="text-[11px] text-[var(--text-soft)]">Public view active — prebaked snapshot.</p>
-                      <button type="button" className="lims-btn lims-btn-primary w-full justify-center" onClick={openApprove}>Full view…</button>
+                      <p className="text-[11px] text-[var(--text-soft)]">Public view active — prebaked snapshot. A password is required for full data.</p>
+                      <button type="button" className="lims-btn lims-btn-primary w-full justify-center" onClick={openApprove}>Unlock full view…</button>
                     </div>
                   )}
                 </div>
@@ -693,9 +717,10 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
           <div className="hidden md:flex items-center gap-1.5 mr-1">
             <div className="relative" ref={dbSwitcherRef}>
               <button
-                onClick={() => setShowDbSwitcher(!showDbSwitcher)}
-                className="lims-toolbtn"
-                title={dbType === 'sqlite' ? dbPath : `${mysqlHost}:${mysqlPort}/${mysqlDatabase}`}
+                onClick={() => { if (dataMode === 'full') setShowDbSwitcher(!showDbSwitcher); }}
+                disabled={dataMode !== 'full'}
+                className="lims-toolbtn disabled:cursor-not-allowed disabled:opacity-50"
+                title={dataMode !== 'full' ? 'Database connection is managed in full view' : (dbType === 'sqlite' ? dbPath : `${mysqlHost}:${mysqlPort}/${mysqlDatabase}`)}
               >
                 {dbType === 'mysql'
                   ? <Server className={cn("w-3.5 h-3.5", dbConnected ? "text-[var(--accent-600)]" : "text-red-400")} />
@@ -1040,18 +1065,19 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
       )}
 
       {showApprove && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/45 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="Approve full view">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/45 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="Unlock full view">
           <div className="w-full max-w-sm bg-[var(--surface)] rounded-xl border border-[var(--border)] p-4 text-[12px] text-[var(--text)]" style={{ boxShadow: 'var(--shadow-md)' }}>
-            <h2 className="text-[14px] font-semibold text-[var(--text)] mb-1">Approve full view</h2>
-            <p className="text-[11px] text-[var(--text-soft)] mb-3">Enter a KBase username on the approved list to switch this browser to the full live dataset. The list itself is never shown.</p>
+            <h2 className="text-[14px] font-semibold text-[var(--text)] mb-1">Unlock full view</h2>
+            <p className="text-[11px] text-[var(--text-soft)] mb-3">Enter the full-view password to load the private dataset in this browser session. The password is never stored or shown.</p>
             <input
-              type="text"
-              value={approveName}
-              onChange={e => { setApproveName(e.target.value); setApproveError(null); }}
+              type="password"
+              value={approvePassword}
+              onChange={e => { setApprovePassword(e.target.value); setApproveError(null); }}
               onKeyDown={e => { if (e.key === 'Enter') approve(); }}
-              placeholder="KBase username"
-              aria-label="KBase username"
+              placeholder="Password"
+              aria-label="Full-view password"
               autoFocus
+              autoComplete="current-password"
               className="lims-input w-full mb-2"
             />
             {approveError && (
@@ -1060,8 +1086,8 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
               </div>
             )}
             <div className="flex gap-2 justify-end">
-              <button type="button" className="lims-btn lims-btn-ghost" onClick={() => setShowApprove(false)}>Cancel</button>
-              <button type="button" className="lims-btn lims-btn-primary" onClick={approve}>Approve</button>
+              <button type="button" className="lims-btn lims-btn-ghost" onClick={() => { setShowApprove(false); setApprovePassword(''); setApproveError(null); }}>Cancel</button>
+              <button type="button" className="lims-btn lims-btn-primary" onClick={approve}>Unlock</button>
             </div>
           </div>
         </div>

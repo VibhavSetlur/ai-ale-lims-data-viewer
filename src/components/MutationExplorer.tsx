@@ -547,6 +547,11 @@ interface MutationExplorerProps {
 
 export default function MutationExplorer({ initialTab, showInternalTabs = true, dataModeEpoch }: MutationExplorerProps) {
   const [tab, setTab] = useState<Tab>('samples');
+  // Panels mount on first activation and then stay mounted (hidden via CSS), so
+  // opening the viewer no longer fetches the 49 MB library payload, the 8 MB
+  // dgoA payload, and the growth series before the user asks for them. State
+  // (filters, scroll, selection) is still preserved after the first visit.
+  const [visitedTabs, setVisitedTabs] = useState<Set<Tab>>(() => new Set<Tab>(['samples']));
   const [data, setData] = useState<MutationDataset | null>(null);
   const [loading, setLoading] = useState(true);
   const loadEpoch = useRef(0);
@@ -629,6 +634,10 @@ export default function MutationExplorer({ initialTab, showInternalTabs = true, 
   }, [tab, data]);
   useEffect(() => { try { localStorage.setItem(EXPERIMENT_KEY, experiment); } catch {} }, [experiment]);
   useEffect(() => { try { localStorage.setItem(REGISTRY_KEY, registry); } catch {} }, [registry]);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- Marks a tab as visited so its panel mounts once and stays mounted.
+    setVisitedTabs(prev => (prev.has(tab) ? prev : new Set(prev).add(tab)));
+  }, [tab]);
 
   const load = async (expFilter: string, regFilter: string) => {
     const epoch = ++loadEpoch.current;
@@ -910,6 +919,7 @@ export default function MutationExplorer({ initialTab, showInternalTabs = true, 
             registryReferences={data?.registryReferences}
           />
         </div>
+        {visitedTabs.has('compare') && (
         <div className={cn('flex-1 min-h-0 flex flex-col', !loading && tab === 'compare' ? '' : 'hidden')}>
           <ComparativePanel
             samples={data?.samples ?? []}
@@ -921,6 +931,8 @@ export default function MutationExplorer({ initialTab, showInternalTabs = true, 
             forceMetric={forceMetric}
           />
         </div>
+        )}
+        {visitedTabs.has('growth') && (
         <div className={cn('flex-1 min-h-0 flex flex-col', !loading && tab === 'growth' ? '' : 'hidden')}>
           <GrowthCurveComparison
             samples={data?.samples ?? []}
@@ -932,17 +944,22 @@ export default function MutationExplorer({ initialTab, showInternalTabs = true, 
             hasBarcodes={data?.stats?.hasBarcodes === true}
           />
         </div>
-        {(showInternalTabs || data?.stats?.hasBarcodes) && <div className={cn('flex-1 min-h-0 flex flex-col', !loading && tab === 'libraryVariants' ? '' : 'hidden')}>
+        )}
+        {(showInternalTabs || data?.stats?.hasBarcodes) && visitedTabs.has('libraryVariants') && <div className={cn('flex-1 min-h-0 flex flex-col', !loading && tab === 'libraryVariants' ? '' : 'hidden')}>
           <LibraryVariantComparison
             onPickSamples={() => setTab('samples')}
             samples={data?.samples ?? []}
             selected={selected}
             loading={loading}
+            experiment={experiment}
           />
         </div>}
+        {visitedTabs.has('dgoaAlleles') && (
         <div className={cn('flex-1 min-h-0 flex flex-col', !loading && tab === 'dgoaAlleles' ? '' : 'hidden')}>
-          <DgoAAlleleComparison selected={selected} onPickSamples={() => setTab('samples')} />
+          <DgoAAlleleComparison selected={selected} samples={data?.samples ?? []} onPickSamples={() => setTab('samples')} experiment={experiment} />
         </div>
+        )}
+         {visitedTabs.has('copynumber') && (
          <div className={cn('flex-1 min-h-0 flex flex-col', !loading && tab === 'copynumber' ? '' : 'hidden')}>
           <CopyNumberPanel
             samples={data?.samples ?? []}
@@ -960,6 +977,7 @@ export default function MutationExplorer({ initialTab, showInternalTabs = true, 
             onPickSamples={() => setTab('samples')}
           />
         </div>
+         )}
 
       </div>
     </div>
@@ -3514,7 +3532,9 @@ function SequenceAvailabilityPanel({ kind, rows, checked }: { kind: 'donor DNA' 
 }
 
 function MutationMiniTable({ rows, sampleCount, empty }: { rows: FacetSummary['mutationRows']; sampleCount: number; empty: string }) {
-  const shown = rows.slice(0, 20);
+  // gh issue #17: show every row for the group inside the scroll container.
+  // The old 20-row cap forced a trip to Comparative View just to inspect the list.
+  const shown = rows;
   if (shown.length === 0) return <div className="text-[12px] text-[var(--text-faint)] italic">{empty}</div>;
   return (
     <div className="max-h-64 overflow-y-auto rounded border border-[var(--border)]">
@@ -3541,7 +3561,6 @@ function MutationMiniTable({ rows, sampleCount, empty }: { rows: FacetSummary['m
           ))}
         </tbody>
       </table>
-      {rows.length > shown.length && <div className="px-2 py-1 text-[10.5px] text-[var(--text-faint)] border-t border-[var(--border)]">Showing first {shown.length} of {rows.length}. Use Comparative View for the full list.</div>}
     </div>
   );
 }
@@ -3560,7 +3579,7 @@ function FacetSamplesTable({ rows, onOpenGrowth }: { rows: MutationSample[]; onO
           </tr>
         </thead>
         <tbody>
-          {rows.slice(0, 80).map(s => (
+          {rows.map(s => (
             <tr key={s.id} className="border-t border-[var(--border)]">
               <td className="px-2 py-1 font-mono text-[var(--text)]">{s.name}</td>
               <td className="px-2 py-1 text-[var(--text-soft)]">{s.experiment}</td>
@@ -3573,7 +3592,6 @@ function FacetSamplesTable({ rows, onOpenGrowth }: { rows: MutationSample[]; onO
           ))}
         </tbody>
       </table>
-      {rows.length > 80 && <div className="px-2 py-1 text-[10.5px] text-[var(--text-faint)] border-t border-[var(--border)]">Showing first 80 of {rows.length} samples.</div>}
     </div>
   );
 }

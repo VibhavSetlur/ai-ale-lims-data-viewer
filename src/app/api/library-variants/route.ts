@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { getDbType, getTableSchema, runQuery } from '@/lib/db';
 import { cachedViewerPayload } from '../_shared/payloadCache';
+import { withRequestProfile } from '../_shared/withProfile';
 
 export interface LibraryVariant {
   variantId: string;
@@ -143,10 +144,13 @@ async function loadMetadata(warnings: string[]): Promise<Map<string, MetadataRow
 // Phase 2.6 (E26/P1): cached viewer payload — unchanged producer below,
 // byte-identical contract (sha256 parity per commit).
 export async function GET(req: NextRequest) {
-  return cachedViewerPayload('library-variants', req, () => produceLibraryVariants());
+  return withRequestProfile(req, () => {
+    const experiment = req.nextUrl.searchParams.get('experiment')?.trim() || null;
+    return cachedViewerPayload('library-variants', req, () => produceLibraryVariants(experiment));
+  });
 }
 
-async function produceLibraryVariants() {
+async function produceLibraryVariants(experiment: string | null) {
   const warnings: string[] = [];
   try {
     if (!(await tableExists('verAB_barcodes'))) {
@@ -177,7 +181,9 @@ async function produceLibraryVariants() {
          ON ss.${quoteIdent('Sequencing_sample')} = vb.${quoteIdent('Seqsample')}
         AND COALESCE(ss.${quoteIdent('deleted')}, 0) = 0
        WHERE COALESCE(vb.${quoteIdent('deleted')}, 0) = 0
-         AND vb.${quoteIdent('Count')} > 0`,
+         AND vb.${quoteIdent('Count')} > 0
+         ${experiment ? `AND ss.${quoteIdent('Experiment')} = ?` : ''}`,
+      experiment ? [experiment] : undefined,
     );
 
     const metadata = await loadMetadata(warnings);
