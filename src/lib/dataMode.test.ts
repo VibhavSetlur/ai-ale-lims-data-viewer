@@ -9,6 +9,7 @@ import {
   onDataModeChange,
   setApprovedUser,
   setDataMode,
+  unlockFullView,
   validateApproval,
   withProfileParam,
 } from './dataMode';
@@ -64,7 +65,7 @@ describe('fresh-load defaults', () => {
 });
 
 describe('mode switching', () => {
-  it('refuses full mode until a password has been approved', () => {
+  it('refuses full mode until a username has been approved', () => {
     installWindowMock();
     setDataMode('full');
     expect(getDataMode()).toBe('trim');
@@ -72,6 +73,34 @@ describe('mode switching', () => {
     setApprovedUser('dev');
     setDataMode('full');
     expect(getDataMode()).toBe('full');
+  });
+
+  it('approves and enters full mode in one change event', () => {
+    installWindowMock();
+    let calls = 0;
+    const off = onDataModeChange(() => { calls += 1; });
+    expect(unlockFullView('alice')).toBe(true);
+    expect(getDataMode()).toBe('full');
+    expect(getApprovedUser()).toBe('alice');
+    expect(calls).toBe(1);
+    off();
+  });
+
+  it('keeps the approval when switching back to public and returning to full', () => {
+    installWindowMock();
+    expect(unlockFullView('alice')).toBe(true);
+    setDataMode('trim');
+    expect(getDataMode()).toBe('trim');
+    expect(getApprovedUser()).toBe('alice');
+    setDataMode('full');
+    expect(getDataMode()).toBe('full');
+  });
+
+  it('rejects an empty username', () => {
+    installWindowMock();
+    expect(unlockFullView('   ')).toBe(false);
+    expect(getDataMode()).toBe('trim');
+    expect(getApprovedUser()).toBeNull();
   });
 
   it('notifies same-page listeners through the custom event', () => {
@@ -106,7 +135,7 @@ describe('validateApproval', () => {
     expect(validateApproval('  bob ', ['Bob'])).toEqual({ ok: true, as: 'bob' });
   });
 
-  it('rejects unknown or empty passwords without revealing the list', () => {
+  it('rejects unknown or empty usernames without revealing the list', () => {
     expect(validateApproval('mallory', ['alice'])).toEqual({ ok: false });
     expect(validateApproval('', ['alice'])).toEqual({ ok: false });
     expect(validateApproval('   ', ['alice'])).toEqual({ ok: false });

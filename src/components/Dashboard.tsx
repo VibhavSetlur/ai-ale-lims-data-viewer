@@ -4,7 +4,7 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import dynamic from 'next/dynamic';
 import { fetchData, IS_STATIC, BASE_PATH } from '../lib/dataSource';
 import { fetchDataMode } from '../lib/dataMode';
-import { getDataMode, setDataMode, getApprovedUser, setApprovedUser, onDataModeChange, validateApproval, defaultDataMode, type DataMode } from '../lib/dataMode';
+import { getDataMode, setDataMode, getApprovedUser, onDataModeChange, unlockFullView, validateApproval, defaultDataMode, type DataMode } from '../lib/dataMode';
 import { DEPLOYMENT_CHANNELS, type BuildInfo, type DeploymentChannel } from '../lib/buildInfo';
 import { releaseNotes } from '../lib/releaseNotes';
 import { PROJECT_TITLE, PROJECT_TITLE_SHORT, PROJECT_SUBTITLE, migrateActiveView, restoreActiveView, navigationSections, type ActiveView, type MutationTab } from '../lib/navigation';
@@ -113,6 +113,9 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
     initialTables.map(name => ({ name, rowCount: 0 }))
   );
   const [tablesLoading, setTablesLoading] = useState(false);
+  // Sequence guard: mode switches can overlap refetches; only the newest
+  // response may write table/config state.
+  const tablesRequestRef = useRef(0);
   const [dbType, setDbType] = useState<DbType>('sqlite');
   const [dbConnected, setDbConnected] = useState(true);
   const [dbPath, setDbPath] = useState<string>('');
@@ -350,6 +353,7 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
 
   // Load tables + counts + db config
   const refreshTables = async () => {
+    const seq = ++tablesRequestRef.current;
     setTablesLoading(true);
     try {
       const [cfgRes, tblRes] = await Promise.all([
@@ -358,6 +362,7 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
       ]);
       const cfg = await cfgRes.json();
       const tbl = await tblRes.json();
+      if (seq !== tablesRequestRef.current) return;
       setDbType(cfg.type);
       setDbConnected(!cfg.error && !tbl.error);
       if (cfg.mysqlHost) setMysqlHost(cfg.mysqlHost);
@@ -368,9 +373,9 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
         setTables(tbl.tables as TableInfo[]);
       }
     } catch {
-      setDbConnected(false);
+      if (seq === tablesRequestRef.current) setDbConnected(false);
     } finally {
-      setTablesLoading(false);
+      if (seq === tablesRequestRef.current) setTablesLoading(false);
     }
   };
 
@@ -415,7 +420,7 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
   // Full-view approve dialog (E34/m0139 manual workaround). Snapshot/DB/mirror/version
   // details moved into the single header Details menu (showDetails/detailsRef above).
   const [showApprove, setShowApprove] = useState(false);
-  const [approvePassword, setApprovePassword] = useState('');
+  const [approveName, setApproveName] = useState('');
   const [approveError, setApproveError] = useState<string | null>(null);
   const [healthInfo, setHealthInfo] = useState<{ driver?: string; bytes?: number } | null>(null);
   useModalDialog(showDetails, () => setShowDetails(false));
@@ -439,16 +444,19 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
     setShowApprove(true);
   };
   const approve = () => {
-    const result = validateApproval(approvePassword, APPROVED_USERS);
+    const result = validateApproval(approveName, APPROVED_USERS);
     if (!result.ok) {
       // The approved list is never revealed — the only failure signal is this line.
-      setApproveError('Password not recognized.');
+      setApproveError('Username not recognized.');
       return;
     }
-    setApprovedUser(result.as);
-    setDataMode('full'); // dispatches the mode event -> epoch bump -> refetch
+    // One transition (approval + full) so listeners refetch once, for full.
+    if (!unlockFullView(result.as)) {
+      setApproveError('Full view is unavailable in this build.');
+      return;
+    }
     setShowApprove(false);
-    setApprovePassword('');
+    setApproveName('');
     setApproveError(null);
   };
 
@@ -1017,16 +1025,16 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
         <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/45 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="Unlock full view">
           <div className="w-full max-w-sm bg-[var(--surface)] rounded-xl border border-[var(--border)] p-4 text-[12px] text-[var(--text)]" style={{ boxShadow: 'var(--shadow-md)' }}>
             <h2 className="text-[14px] font-semibold text-[var(--text)] mb-1">Unlock full view</h2>
-            <p className="text-[11px] text-[var(--text-soft)] mb-3">Enter the full-view password to load the private dataset in this browser session. The password is never stored or shown.</p>
+            <p className="text-[11px] text-[var(--text-soft)] mb-3">Enter an approved username to load the private dataset in this browser session. It is checked against the approved list and never stored.</p>
             <input
-              type="password"
-              value={approvePassword}
-              onChange={e => { setApprovePassword(e.target.value); setApproveError(null); }}
+              type="text"
+              value={approveName}
+              onChange={e => { setApproveName(e.target.value); setApproveError(null); }}
               onKeyDown={e => { if (e.key === 'Enter') approve(); }}
-              placeholder="Password"
-              aria-label="Full-view password"
+              placeholder="Username"
+              aria-label="Full-view username"
               autoFocus
-              autoComplete="current-password"
+              autoComplete="username"
               className="lims-input w-full mb-2"
             />
             {approveError && (
@@ -1035,7 +1043,7 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
               </div>
             )}
             <div className="flex gap-2 justify-end">
-              <button type="button" className="lims-btn lims-btn-ghost" onClick={() => { setShowApprove(false); setApprovePassword(''); setApproveError(null); }}>Cancel</button>
+              <button type="button" className="lims-btn lims-btn-ghost" onClick={() => { setShowApprove(false); setApproveName(''); setApproveError(null); }}>Cancel</button>
               <button type="button" className="lims-btn lims-btn-primary" onClick={approve}>Unlock</button>
             </div>
           </div>

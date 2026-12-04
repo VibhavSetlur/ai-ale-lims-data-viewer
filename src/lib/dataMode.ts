@@ -7,7 +7,7 @@
  *    (SQLITE_PATH_PUBLIC). In a static build the prebaked public snapshot is
  *    served through dataSource.
  *  - 'full' — the private full LIMS mirror through the default /api routes.
- *    Selecting it requires an approved password (or the `dev` bypass).
+ *    Selecting it requires an approved username (or the `dev` bypass).
  *
  * A fresh page load always starts in public mode with no approval. Mode and
  * approval live in module memory only: reloading the page (or opening a new
@@ -42,13 +42,18 @@ export function getDataMode(): DataMode {
  * `dev` bypass satisfies validateApproval). Static builds have no private
  * server, so they stay on the public snapshot.
  */
+function dispatchModeEvent(): void {
+  if (typeof window === 'undefined') return;
+  const ev = typeof CustomEvent === 'function'
+    ? new CustomEvent(DATA_MODE_EVENT, { detail: currentMode })
+    : new Event(DATA_MODE_EVENT);
+  window.dispatchEvent(ev);
+}
+
 export function setDataMode(mode: DataMode): void {
   if (mode === 'full' && (IS_STATIC || !currentApprovedUser)) return;
   currentMode = mode;
-  const ev = typeof CustomEvent === 'function'
-    ? new CustomEvent(DATA_MODE_EVENT, { detail: mode })
-    : new Event(DATA_MODE_EVENT);
-  if (typeof window !== 'undefined') window.dispatchEvent(ev);
+  dispatchModeEvent();
 }
 
 /** Approved user for this page session only; null after every fresh load. */
@@ -58,12 +63,21 @@ export function getApprovedUser(): string | null {
 
 export function setApprovedUser(name: string | null): void {
   currentApprovedUser = name ? name : null;
-  if (typeof window !== 'undefined') {
-    const ev = typeof CustomEvent === 'function'
-      ? new CustomEvent(DATA_MODE_EVENT, { detail: currentMode })
-      : new Event(DATA_MODE_EVENT);
-    window.dispatchEvent(ev);
-  }
+  dispatchModeEvent();
+}
+
+/**
+ * Approve a user and enter full mode in one transition. The unlock dialog uses
+ * this so listeners see one change: setting approval while still in public mode
+ * would otherwise trigger a wasted public refetch before the full one.
+ */
+export function unlockFullView(name: string): boolean {
+  const trimmed = name.trim();
+  if (IS_STATIC || !trimmed) return false;
+  currentApprovedUser = trimmed;
+  currentMode = 'full';
+  dispatchModeEvent();
+  return true;
 }
 
 /** Subscribe to mode/approval changes from this page. Returns an unsubscribe fn. */
