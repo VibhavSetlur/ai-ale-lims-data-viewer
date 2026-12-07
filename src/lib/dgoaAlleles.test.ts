@@ -113,6 +113,20 @@ describe('dgoaComposition', () => {
     expect(composition.groups.some(group => group.id === OTHER_GROUP_ID)).toBe(false);
     expect(composition.samples.every(sample => sample.segments.every(segment => segment.groupId !== OTHER_GROUP_ID))).toBe(true);
   });
+
+  it('gh issue #21: every sample\u2019s segments sum to its total, so stacked-bar heights read as the true total', () => {
+    for (const mode of ['aa', 'dna'] as const) {
+      for (const topN of [0, 1, 2]) {
+        const composition = dgoaComposition(variants, fixture, mode, topN);
+        for (const sample of composition.samples) {
+          const countSum = sample.segments.reduce((sum, segment) => sum + segment.count, 0);
+          const relativeSum = sample.segments.reduce((sum, segment) => sum + segment.relative, 0);
+          expect(countSum).toBe(sample.total);
+          expect(relativeSum).toBeCloseTo(1, 10);
+        }
+      }
+    }
+  });
 });
 
 describe('dgoaAlignment', () => {
