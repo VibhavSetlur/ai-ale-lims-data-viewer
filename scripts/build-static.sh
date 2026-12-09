@@ -66,6 +66,7 @@ if [ ! -f public/data/manifest.json ]; then
   echo "         (with the server running) so the static build has data to serve." >&2
 fi
 
+STATIC_DIST="${NEXT_DIST_DIR:-}"
 restore() {
   if [ -f "$INSTRUMENTATION_STASH" ]; then
     mv "$INSTRUMENTATION_STASH" "$INSTRUMENTATION_FILE"
@@ -76,13 +77,14 @@ restore() {
     mv "$API_STASH" "$API_DIR"
     echo "restored $API_DIR"
   fi
-  # The export build leaves a STATIC-export dist dir (export-marker.json +
-  # trailingSlash) that, if a later `npm start` reuses it, breaks SERVER mode: API
-  # routes 308-redirect to a trailing slash and 404. So always drop the dist dir
-  # after a static build; the next `npm run build` (server) rebuilds clean. Honour
-  # NEXT_DIST_DIR so a deploy never deletes a running dev server's .next.
-  rm -rf "${NEXT_DIST_DIR:-.next}"
-  echo "cleared ${NEXT_DIST_DIR:-.next} (static-export artifact) so server mode rebuilds clean"
+  # Next (>=16) with output:'export' AND a custom distDir writes the static
+  # export INTO that dist dir (build phase uses .next, export phase uses the
+  # custom distDir). Deploy flow syncs it into out/ after the build; here we
+  # just drop it. Never touch plain .next — the dev server owns it.
+  if [ -n "$STATIC_DIST" ] && [ "$STATIC_DIST" != ".next" ]; then
+    rm -rf "$STATIC_DIST"
+    echo "cleared $STATIC_DIST (static-export artifact)"
+  fi
 }
 trap restore EXIT
 
@@ -106,6 +108,16 @@ NEXT_PUBLIC_GIT_COMMIT="$GIT_COMMIT" \
 NEXT_PUBLIC_DATA_PROFILE="${DATA_PROFILE:-unknown}" \
 NEXT_PUBLIC_RELEASE_TARGET="${RELEASE_TARGET:-unknown}" \
   npx next build
+
+# Next with output:'export' + a custom NEXT_DIST_DIR writes the static export
+# into that dist dir, not ./out. Sync it into ./out so callers always find a
+# fresh bundle there.
+STATIC_DIST="${NEXT_DIST_DIR:-}"
+if [ -n "$STATIC_DIST" ] && [ "$STATIC_DIST" != ".next" ] && [ -f "$STATIC_DIST/index.html" ]; then
+  rm -rf out
+  mv "$STATIC_DIST" ./out
+  echo "moved $STATIC_DIST -> out/ (Next writes the export into the custom distDir)"
+fi
 
 echo
 echo "static bundle ready in ./out  (base path: $BASE_PATH)"
