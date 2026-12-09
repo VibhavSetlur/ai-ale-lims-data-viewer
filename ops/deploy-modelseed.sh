@@ -73,7 +73,8 @@ while [[ $# -gt 0 ]]; do
 done
 
 fail() { echo "ERROR: $*" >&2; exit 1; }
-step() { printf '\n== %s\n' "$*"; }
+DEPLOY_START=$SECONDS
+step() { printf '\n== %s (%ss elapsed, %s)\n' "$*" "$((SECONDS - DEPLOY_START))" "$(date -u +%H:%M:%SZ)"; }
 
 [[ "$PORT" != "4096" ]] || fail "port 4096 is the user's development server; choose another PORT"
 
@@ -306,7 +307,8 @@ rsync -a --no-owner --no-group --delete "$WEBROOT/" "$BACKUP/"
 echo "  backup: $BACKUP"
 
 step "deploying to $WEBROOT"
-rsync -a --no-owner --no-group --delete "$BUNDLE/" "$WEBROOT/"
+# The webroot dir itself is owned by another user; don't try to chmod it.
+rsync -a --no-owner --no-group --no-perms --delete "$BUNDLE/" "$WEBROOT/"
 
 step "verifying the deployed webroot"
 [[ -f "$WEBROOT/index.html" ]] || fail "deployed index.html missing"
@@ -325,5 +327,5 @@ else
 fi
 
 echo
-echo "deployed $TARGET_NAME to $WEBROOT"
+echo "deployed $TARGET_NAME to $WEBROOT (total $((SECONDS - DEPLOY_START))s)"
 echo "rollback: rsync -a --delete $BACKUP/ $WEBROOT/"
