@@ -35,6 +35,7 @@ import fs from 'fs';
 import path from 'path';
 import { NextResponse, type NextRequest } from 'next/server';
 import { getDbConfig } from '../../../lib/db';
+import { currentDataProfile } from '../../../lib/dataProfile';
 
 interface CachedPayload {
   status: number;
@@ -65,16 +66,17 @@ export function dbKeyForPath(sqlitePath: string): string {
   }
 }
 
-/** Identity of the current database, cheap to compute per request. */
+/** Identity of the current profile + database, cheap to compute per request. */
 function currentDbKey(): string {
+  const profile = currentDataProfile();
   try {
     const cfg = getDbConfig();
     if (cfg.type !== 'sqlite') {
-      return `mysql:${cfg.mysqlHost}:${cfg.mysqlPort}:${cfg.mysqlDatabase}`;
+      return `${profile}:mysql:${cfg.mysqlHost}:${cfg.mysqlPort}:${cfg.mysqlDatabase}`;
     }
-    return dbKeyForPath(cfg.sqlitePath);
+    return `${profile}:${dbKeyForPath(cfg.sqlitePath)}`;
   } catch {
-    return 'unknown';
+    return `${profile}:unknown`;
   }
 }
 
@@ -125,7 +127,9 @@ export async function cachedJsonResponse(
   producer: () => Promise<NextResponse>,
 ): Promise<NextResponse> {
   const url = new URL(req.url);
-  const key = `${route}|${url.pathname}|${url.search}`;
+  // Profile is part of both tiers' keys: public and full responses must never
+  // cross-serve, even if a caller crafts the same path/query in both modes.
+  const key = `${currentDataProfile()}|${route}|${url.pathname}|${url.search}`;
   const dbKey = currentDbKey();
 
   const hit = memory.get(key);
@@ -245,7 +249,7 @@ export async function cachedViewerPayload(
   producer: () => Promise<NextResponse>,
 ): Promise<NextResponse> {
   const url = new URL(req.url);
-  const key = `${route}|${url.pathname}|${url.search}`;
+  const key = `${currentDataProfile()}|${route}|${url.pathname}|${url.search}`;
   const dbKey = currentDbKey();
 
   const hit = memory.get(key);

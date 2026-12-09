@@ -1,23 +1,22 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import * as dataMode from './dataMode';
 import {
+  AUTH_ERROR_EVENT,
   DATA_MODE_EVENT,
+  applyViewerSession,
   defaultDataMode,
   fetchDataMode,
   getApprovedUser,
   getDataMode,
   mapViewerApiUrl,
   onDataModeChange,
-  setApprovedUser,
-  setDataMode,
-  unlockFullView,
-  validateApproval,
   withProfileParam,
 } from './dataMode';
-import { BASE_PATH, IS_STATIC } from './dataSource';
+import { BASE_PATH } from './dataSource';
+import type { ViewerSession } from './viewerSession';
 
-// vitest runs in the node environment; install the small window surface the
-// module uses for its same-page change event.
-type Listener = (...args: unknown[]) => void;
+type Listener = (event: { type: string; detail?: unknown }) => void;
+
 function installWindowMock() {
   const listeners = new Map<string, Set<Listener>>();
   const w = {
@@ -26,146 +25,163 @@ function installWindowMock() {
       listeners.get(type)!.add(cb);
     },
     removeEventListener: (type: string, cb: Listener) => { listeners.get(type)?.delete(cb); },
-    dispatchEvent: (ev: { type: string }) => {
-      listeners.get(ev.type)?.forEach(cb => cb(ev));
+    dispatchEvent: (event: { type: string; detail?: unknown }) => {
+      listeners.get(event.type)?.forEach(cb => cb(event));
       return true;
     },
   };
-  (globalThis as { window?: unknown }).window = w;
+  vi.stubGlobal('window', w);
   return {
     fire: (type: string) => listeners.get(type)?.forEach(cb => cb({ type })),
   };
 }
 
-afterEach(() => {
-  delete (globalThis as { window?: unknown }).window;
-  setApprovedUser(null);
-  setDataMode('trim');
-  vi.unstubAllGlobals();
+function apply(session: ViewerSession): void {
+  applyViewerSession(session);
+}
+
+beforeEach(() => {
+  apply({ status: 'anonymous' });
 });
 
-describe('fresh-load defaults', () => {
-  it('starts in public mode with no approval on every module load', () => {
-    expect(IS_STATIC).toBe(false); // test env has no NEXT_PUBLIC_STATIC=1
+afterEach(() => {
+  apply({ status: 'anonymous' });
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+  vi.resetModules();
+});
+
+describe('session-derived data mode', () => {
+  it('starts public and exposes only read projections of the session', () => {
     expect(defaultDataMode()).toBe('trim');
     expect(getDataMode()).toBe('trim');
     expect(getApprovedUser()).toBeNull();
   });
 
-  it('does not persist mode or approval in localStorage', () => {
-    installWindowMock();
-    setApprovedUser('dev');
-    setDataMode('full');
-    expect(getDataMode()).toBe('full');
-    expect(getApprovedUser()).toBe('dev');
-    // There is no storage dependency: clearing globals does not alter module memory.
-    delete (globalThis as { window?: unknown }).window;
-    expect(getDataMode()).toBe('full');
-  });
-});
-
-describe('mode switching', () => {
-  it('refuses full mode until a username has been approved', () => {
-    installWindowMock();
-    setDataMode('full');
-    expect(getDataMode()).toBe('trim');
-
-    setApprovedUser('dev');
-    setDataMode('full');
-    expect(getDataMode()).toBe('full');
+  it('no longer exports manual mode, approval, or dev-bypass mutators', () => {
+    for (const name of [
+      'setDataMode',
+      'setApprovedUser',
+      'unlockFullView',
+      'validateApproval',
+    ]) {
+      expect(dataMode).not.toHaveProperty(name);
+    }
   });
 
-  it('approves and enters full mode in one change event', () => {
+  it('maps an approved session to full mode and its server-verified user', () => {
     installWindowMock();
-    let calls = 0;
-    const off = onDataModeChange(() => { calls += 1; });
-    expect(unlockFullView('alice')).toBe(true);
+    const changes: string[] = [];
+    const off = onDataModeChange(() => changes.push(getDataMode()));
+
+    apply({ status: 'approved', user: 'alice', actor: 'kbase' });
+
     expect(getDataMode()).toBe('full');
     expect(getApprovedUser()).toBe('alice');
-    expect(calls).toBe(1);
+    expect(changes).toEqual(['full']);
     off();
   });
 
-  it('keeps the approval when switching back to public and returning to full', () => {
+  it('can record an approved session while staying in public mode', () => {
     installWindowMock();
-    expect(unlockFullView('alice')).toBe(true);
-    setDataMode('trim');
+    applyViewerSession({ status: 'approved', user: 'dev', actor: 'dev' }, { activateFull: false });
     expect(getDataMode()).toBe('trim');
-    expect(getApprovedUser()).toBe('alice');
-    setDataMode('full');
+    expect(getApprovedUser()).toBe('dev');
+
+    applyViewerSession({ status: 'approved', user: 'dev', actor: 'dev' }, { activateFull: true });
     expect(getDataMode()).toBe('full');
+    expect(getApprovedUser()).toBe('dev');
   });
 
-  it('rejects an empty username', () => {
+  it('can force full mode without an approved session', () => {
     installWindowMock();
-    expect(unlockFullView('   ')).toBe(false);
-    expect(getDataMode()).toBe('trim');
+    applyViewerSession({ status: 'anonymous' }, { forceFull: true });
+    expect(getDataMode()).toBe('full');
     expect(getApprovedUser()).toBeNull();
   });
 
-  it('notifies same-page listeners through the custom event', () => {
+  it('maps anonymous, unapproved, and unavailable sessions to public with no user', () => {
     installWindowMock();
-    let calls = 0;
-    const off = onDataModeChange(() => { calls += 1; });
-    setApprovedUser('dev');
-    expect(calls).toBe(1); // approval change notifies
-    setDataMode('full');
-    expect(calls).toBe(2);
-    setDataMode('trim');
-    expect(calls).toBe(3);
+    const changes: string[] = [];
+    const off = onDataModeChange(() => changes.push(getDataMode()));
+
+    apply({ status: 'authenticated-unapproved', user: 'alice' });
+    expect(getDataMode()).toBe('trim');
+    expect(getApprovedUser()).toBeNull();
+
+    apply({ status: 'approved', user: 'alice', actor: 'kbase' });
+    expect(getDataMode()).toBe('full');
+
+    apply({ status: 'unavailable' });
+    expect(getDataMode()).toBe('trim');
+    expect(getApprovedUser()).toBeNull();
+    expect(changes).toEqual(['full', 'trim']);
+
+    apply({ status: 'anonymous' });
+    expect(getDataMode()).toBe('trim');
+    expect(getApprovedUser()).toBeNull();
+    expect(changes).toEqual(['full', 'trim']);
     off();
-    setDataMode('trim');
-    expect(calls).toBe(3);
   });
 
-  it('uses the documented event name', () => {
-    expect(DATA_MODE_EVENT).toBe('lims:datamode');
+  it('emits one change event for a real transition and none for a repeated session', () => {
+    installWindowMock();
+    const listener = vi.fn();
+    const off = onDataModeChange(listener);
+
+    apply({ status: 'approved', user: 'alice', actor: 'kbase' });
+    apply({ status: 'approved', user: 'alice', actor: 'kbase' });
+    expect(listener).toHaveBeenCalledTimes(1);
+
+    apply({ status: 'approved', user: 'alice', actor: 'dev' });
+    expect(listener).toHaveBeenCalledTimes(1);
+
+    apply({ status: 'authenticated-unapproved', user: 'alice' });
+    apply({ status: 'authenticated-unapproved', user: 'bob' });
+    expect(listener).toHaveBeenCalledTimes(2);
+    off();
+  });
+
+  it('is public-only in a static build even if a session is supplied', async () => {
+    vi.stubEnv('NEXT_PUBLIC_STATIC', '1');
+    vi.resetModules();
+    const staticMode = await import('./dataMode');
+
+    staticMode.applyViewerSession({ status: 'approved', user: 'alice', actor: 'kbase' });
+    expect(staticMode.getDataMode()).toBe('trim');
+    expect(staticMode.getApprovedUser()).toBeNull();
+    expect(staticMode.mapViewerApiUrl('/api/mutations?experiment=TFMN1', 'full'))
+      .toBe('/api/mutations?experiment=TFMN1');
   });
 });
 
-describe('validateApproval', () => {
-  it('accepts the dev bypass in any case with surrounding whitespace', () => {
-    expect(validateApproval('DEV', [])).toEqual({ ok: true, as: 'dev' });
-    expect(validateApproval('Dev', [])).toEqual({ ok: true, as: 'dev' });
-    expect(validateApproval('  dev  ', [])).toEqual({ ok: true, as: 'dev' });
-  });
-
-  it('matches the approved list case-insensitively and trimmed', () => {
-    expect(validateApproval('Alice', ['ALICE', 'bob'])).toEqual({ ok: true, as: 'Alice' });
-    expect(validateApproval('  bob ', ['Bob'])).toEqual({ ok: true, as: 'bob' });
-  });
-
-  it('rejects unknown or empty usernames without revealing the list', () => {
-    expect(validateApproval('mallory', ['alice'])).toEqual({ ok: false });
-    expect(validateApproval('', ['alice'])).toEqual({ ok: false });
-    expect(validateApproval('   ', ['alice'])).toEqual({ ok: false });
-    expect(validateApproval('alice', [])).toEqual({ ok: false });
-  });
-});
-
-describe('profile URL mapping', () => {
-  const base = BASE_PATH; // '' in the test env
-
-  it('adds profile=public while preserving existing query parameters', () => {
-    expect(withProfileParam('/api/mutations?experiment=TFMN1'))
+describe('withProfileParam', () => {
+  it('replaces an existing profile instead of preserving a caller-supplied one', () => {
+    expect(withProfileParam('/api/mutations?experiment=TFMN1&profile=full'))
       .toBe('/api/mutations?experiment=TFMN1&profile=public');
-    expect(withProfileParam('/api/health')).toBe('/api/health?profile=public');
-    expect(withProfileParam(`${base}/api/tables?withCounts=1`))
-      .toBe(`${base}/api/tables?withCounts=1&profile=public`);
+    expect(withProfileParam('/api/mutations?profile=public&experiment=TFMN1', 'full'))
+      .toBe('/api/mutations?profile=full&experiment=TFMN1');
   });
 
-  it('does not overwrite an explicit profile and ignores non-API URLs', () => {
-    expect(withProfileParam('/api/mutations?profile=full')).toBe('/api/mutations?profile=full');
+  it('preserves other query parameters and hash fragments', () => {
+    expect(withProfileParam('/api/data/Mutations?page=2#rows', 'full'))
+      .toBe('/api/data/Mutations?page=2&profile=full#rows');
+  });
+
+  it('leaves absolute URLs and non-API paths alone', () => {
+    expect(withProfileParam('https://example.org/api/mutations?profile=full'))
+      .toBe('https://example.org/api/mutations?profile=full');
     expect(withProfileParam('/data/mutations__all.json')).toBe('/data/mutations__all.json');
-    expect(withProfileParam('https://example.com/api/mutations')).toBe('https://example.com/api/mutations');
+  });
+});
+
+describe('mapViewerApiUrl', () => {
+  it('makes full mode explicit instead of relying on the server default', () => {
+    expect(mapViewerApiUrl('/api/mutations?experiment=TFMN1', 'full'))
+      .toBe('/api/mutations?experiment=TFMN1&profile=full');
   });
 
-  it('returns every URL unchanged in full mode', () => {
-    expect(mapViewerApiUrl('/api/mutations?experiment=TFMN1', 'full')).toBe('/api/mutations?experiment=TFMN1');
-    expect(mapViewerApiUrl('/api/health', 'full')).toBe('/api/health');
-  });
-
-  it('tags every /api route in public mode, not just viewer payloads', () => {
+  it('makes public mode explicit for every API route', () => {
     expect(mapViewerApiUrl('/api/mutations?experiment=TFMN1', 'trim'))
       .toBe('/api/mutations?experiment=TFMN1&profile=public');
     expect(mapViewerApiUrl('/api/data/Mutations?page=1', 'trim'))
@@ -174,34 +190,88 @@ describe('profile URL mapping', () => {
       .toBe('/api/export/Mutations?profile=public');
     expect(mapViewerApiUrl('/data/mutations__all.json', 'trim')).toBe('/data/mutations__all.json');
   });
+
+  it('uses the base path when it prefixes the API URL', () => {
+    const url = `${BASE_PATH}/api/tables?withCounts=1`;
+    expect(mapViewerApiUrl(url, 'full')).toBe(`${BASE_PATH}/api/tables?withCounts=1&profile=full`);
+  });
 });
 
 describe('fetchDataMode', () => {
-  it('passes viewer URLs straight to /api in full mode', async () => {
+  it('requests the explicit full profile for full sessions', async () => {
     installWindowMock();
-    setApprovedUser('dev');
-    setDataMode('full');
+    apply({ status: 'approved', user: 'alice', actor: 'kbase' });
     const fetchMock = vi.fn().mockResolvedValue(new Response('{}', { status: 200 }));
     vi.stubGlobal('fetch', fetchMock);
+
     await fetchDataMode('/api/mutations?experiment=TFMN1');
-    expect(fetchMock).toHaveBeenCalledWith('/api/mutations?experiment=TFMN1', undefined);
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/mutations?experiment=TFMN1&profile=full',
+      undefined,
+    );
   });
 
-  it('adds the public profile to every /api request in public mode', async () => {
+  it('requests the explicit public profile in public mode', async () => {
     installWindowMock();
-    setDataMode('trim');
     const fetchMock = vi.fn().mockResolvedValue(new Response('{}', { status: 200 }));
     vi.stubGlobal('fetch', fetchMock);
+
     await fetchDataMode('/api/tables?withCounts=1');
-    expect(fetchMock).toHaveBeenCalledWith('/api/tables?withCounts=1&profile=public', undefined);
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/tables?withCounts=1&profile=public',
+      undefined,
+    );
+  });
+
+  it.each([403, 503])('emits an auth error with the HTTP status for full %i responses', async status => {
+    installWindowMock();
+    apply({ status: 'approved', user: 'alice', actor: 'kbase' });
+    const events: Array<{ type: string; detail?: unknown }> = [];
+    const listener = (event: { type: string; detail?: unknown }) => events.push(event);
+    window.addEventListener(AUTH_ERROR_EVENT, listener);
+    const fetchMock = vi.fn().mockResolvedValue(new Response('{}', { status }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const response = await fetchDataMode('/api/mutations?experiment=TFMN1');
+
+    expect(response.status).toBe(status);
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({ type: AUTH_ERROR_EVENT, detail: { status } });
+    window.removeEventListener(AUTH_ERROR_EVENT, listener);
+  });
+
+  it('does not emit an auth error for public 403s or successful full responses', async () => {
+    installWindowMock();
+    const listener = vi.fn();
+    window.addEventListener(AUTH_ERROR_EVENT, listener);
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response('{}', { status: 403 }))
+      .mockResolvedValueOnce(new Response('{}', { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await fetchDataMode('/api/tables?withCounts=1');
+    apply({ status: 'approved', user: 'alice', actor: 'kbase' });
+    await fetchDataMode('/api/tables?withCounts=1');
+
+    expect(listener).not.toHaveBeenCalled();
+    window.removeEventListener(AUTH_ERROR_EVENT, listener);
   });
 
   it('leaves prebaked static paths alone', async () => {
     installWindowMock();
-    setDataMode('trim');
     const fetchMock = vi.fn().mockResolvedValue(new Response('{}', { status: 200 }));
     vi.stubGlobal('fetch', fetchMock);
+
     await fetchDataMode('/data/health.json');
+
     expect(fetchMock).toHaveBeenCalledWith('/data/health.json', undefined);
+  });
+});
+
+describe('data mode event names', () => {
+  it('uses the same-page event channel expected by the shell', () => {
+    expect(DATA_MODE_EVENT).toBe('lims:datamode');
   });
 });

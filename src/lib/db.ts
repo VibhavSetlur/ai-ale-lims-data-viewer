@@ -1,5 +1,6 @@
 import Database from 'better-sqlite3';
 import mysql from 'mysql2/promise';
+import fs from 'fs';
 import path from 'path';
 import { loadEnvConfig } from '@next/env';
 import { currentDataProfile } from './dataProfile';
@@ -38,7 +39,7 @@ const mysqlUrl = process.env.MYSQL_URL ? parseMysqlUrl(process.env.MYSQL_URL) : 
 // The full/private mirror is the historical single-database configuration.
 const fullConfig: DbConfig = {
   type: mysqlUrl ? 'mysql' : 'sqlite',
-  sqlitePath: path.resolve(process.cwd(), process.env.SQLITE_PATH || 'data/lims_mirror.backup.db'),
+  sqlitePath: path.resolve(process.cwd(), process.env.SQLITE_PATH || 'data/full/lims_indexed.db'),
   mysqlHost: mysqlUrl?.host ?? process.env.MYSQL_HOST ?? 'localhost',
   mysqlPort: mysqlUrl?.port ?? parseInt(process.env.MYSQL_PORT || '3306', 10),
   mysqlUser: mysqlUrl?.user ?? process.env.MYSQL_USER ?? 'root',
@@ -51,13 +52,62 @@ const fullConfig: DbConfig = {
 // profile never inherits MYSQL_* configuration.
 const publicConfig: DbConfig = {
   type: 'sqlite',
-  sqlitePath: path.resolve(process.cwd(), process.env.SQLITE_PATH_PUBLIC || 'data/lims_TFMN1_indexed.db'),
+  sqlitePath: path.resolve(process.cwd(), process.env.SQLITE_PATH_PUBLIC || 'data/public/lims_TFMN1_indexed.db'),
   mysqlHost: '',
   mysqlPort: 0,
   mysqlUser: '',
   mysqlPassword: '',
   mysqlDatabase: '',
 };
+
+export class DatabaseProfileCollisionError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'DatabaseProfileCollisionError';
+  }
+}
+
+function sameFileIdentity(a: fs.Stats, b: fs.Stats): boolean {
+  return a.dev === b.dev && a.ino === b.ino;
+}
+
+/**
+ * Reject full/public SQLite configurations that resolve to the same file by
+ * path, realpath, or inode. A hard link or symlink must not turn the public
+ * profile into a full-data read.
+ */
+export function assertDistinctDatabasePaths(
+  fullPath: string = fullConfig.sqlitePath,
+  publicPath: string = publicConfig.sqlitePath,
+): void {
+  const fullResolved = path.resolve(fullPath);
+  const publicResolved = path.resolve(publicPath);
+  if (fullResolved === publicResolved) {
+    throw new DatabaseProfileCollisionError(
+      'Full and public SQLite paths must be different files',
+    );
+  }
+
+  let fullReal: string | null = null;
+  let publicReal: string | null = null;
+  try { fullReal = fs.realpathSync(fullResolved); } catch { /* missing file */ }
+  try { publicReal = fs.realpathSync(publicResolved); } catch { /* missing file */ }
+  if (fullReal && publicReal && fullReal === publicReal) {
+    throw new DatabaseProfileCollisionError(
+      'Full and public SQLite paths resolve to the same file',
+    );
+  }
+
+  let fullStat: fs.Stats | null = null;
+  let publicStat: fs.Stats | null = null;
+  try { fullStat = fs.statSync(fullResolved); } catch { /* missing file */ }
+  try { publicStat = fs.statSync(publicResolved); } catch { /* missing file */ }
+  if (fullStat && publicStat && sameFileIdentity(fullStat, publicStat)) {
+    throw new DatabaseProfileCollisionError(
+      'Full and public SQLite paths refer to the same underlying file',
+    );
+  }
+}
 
 function activeDbConfig(): DbConfig {
   return currentDataProfile() === 'public' ? publicConfig : fullConfig;
@@ -94,10 +144,22 @@ export function getDbType(): DbType {
 }
 
 export function getDbConfig(): DbConfig {
+  // Only a SQLite full profile has a full SQLite file to protect. A MySQL full
+  // profile never opens SQLITE_PATH, so it cannot alias the public snapshot.
+  if (fullConfig.type === 'sqlite') assertDistinctDatabasePaths();
   return { ...activeDbConfig() };
 }
 
 export function setDbConfig(partial: Partial<DbConfig>): void {
+  // Validate the candidate before mutating the live full config. A dev-only
+  // config change must never alias the public snapshot, even transiently.
+  const nextType = partial.type ?? fullConfig.type;
+  if (nextType === 'sqlite') {
+    assertDistinctDatabasePaths(
+      partial.sqlitePath !== undefined ? partial.sqlitePath : fullConfig.sqlitePath,
+      publicConfig.sqlitePath,
+    );
+  }
   const changed = needsPoolReset(partial);
   if ((partial.type && partial.type !== fullConfig.type) || changed) {
     closeConnections();
@@ -120,6 +182,9 @@ function closeConnections(): void {
 }
 
 function getSqliteDb(): Database.Database {
+  // Guard before opening either profile: path, symlink/realpath, and hard-link
+  // inode aliases must never make public reads observe the full mirror.
+  if (fullConfig.type === 'sqlite') assertDistinctDatabasePaths();
   const cfg = activeDbConfig();
   if (cfg.type !== 'sqlite') {
     throw new Error(`SQLite database requested while ${cfg.type} is configured`);

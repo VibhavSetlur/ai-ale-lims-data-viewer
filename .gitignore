@@ -80,9 +80,11 @@ next-env.d.ts
 # generated static-export artifacts (built per deploy, never committed)
 /out/
 public/db/
+public/db-full/
 public/data/*.json
 public/data/*.json.gz
 public/data/manifest.json
+public/data-full/
 
 # local live-refresh state
 /ops/auto-refresh-live.log

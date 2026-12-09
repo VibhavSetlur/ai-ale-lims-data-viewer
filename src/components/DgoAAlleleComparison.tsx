@@ -15,6 +15,7 @@ import {
   OTHER_GROUP_ID,
   dgoaAlignment,
   dgoaComposition,
+  dgoaRulerMarks,
   type DgoAAlignmentView,
   type DgoACompositionGroup,
   type DgoACompositionSample,
@@ -379,13 +380,11 @@ export default function DgoAAlleleComparison({ selected, samples = [], onPickSam
     const first = visibleRows[0]?.sequence[column];
     if (visibleRows.some(row => row.sequence[column] !== first)) mismatched.add(column);
   }
-  // gh issue #23.3: the amplicon starts at native residue 2 / nucleotide 4, so
-  // tick labels use 1-based positions offset from the sequence slice.
-  const rulerMarks: number[] = [];
-  for (let column = safeFrame; column < safeFrame + visibleWindow; column += 1) {
-    const position = column + positionOffset;
-    if (position % 10 === 0 || column === safeFrame) rulerMarks.push(column);
-  }
+  // gh issue #23.2/#23.3: the amplicon starts at native residue 2 / nucleotide
+  // 4, so tick labels use 1-based positions offset from the sequence slice.
+  // The helper returns whole-character offsets; the renderer applies them at
+  // the sequence's 12px monospace advance (not the 10px label font).
+  const rulerMarks = dgoaRulerMarks(safeFrame, visibleWindow, positionOffset);
 
   const yMax = Math.max(1, ...composition.samples.map(sample => sample.total));
   // gh issue #22: reserve one SVG header row per grouping level.
@@ -669,14 +668,22 @@ export default function DgoAAlleleComparison({ selected, samples = [], onPickSam
                 <div ref={alignmentViewportRef} className="overflow-x-auto">
                   <div className="min-w-max font-mono text-[12px] leading-5">
                     {/* gh issue #23.2: the ruler shares the sequence label
-                        spacer and 12px monospace advance, so ticks line up with
-                        the residue column instead of drifting 160px left. */}
+                        spacer, and the positioned ticks use the same 12px
+                        monospace advance as the sequence so `ch` offsets line
+                        up with residue columns instead of drifting. */}
                     <div className="flex items-start gap-2">
                       <span className="w-40 shrink-0" aria-hidden="true" />
                       <div className="relative h-4 text-[var(--text-soft)]">
-                        {rulerMarks.map(column => (
-                          <span key={column} className="absolute top-0" style={{ left: `${column - safeFrame}ch` }}>
-                            <span className="text-[10px] tabular-nums">{column + positionOffset}</span>
+                        {rulerMarks.map(mark => (
+                          <span
+                            key={mark.column}
+                            // `ch` is relative to this positioned element's own
+                            // font, so keep it at the sequence's 12px monospace
+                            // advance; only the inner label is 10px.
+                            className="absolute top-0 font-mono text-[12px]"
+                            style={{ left: `${mark.offset}ch` }}
+                          >
+                            <span className="text-[10px] tabular-nums">{mark.position}</span>
                           </span>
                         ))}
                       </div>

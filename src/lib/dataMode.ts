@@ -1,5 +1,5 @@
 /**
- * dataMode.ts — the client-side Public/Full view switch.
+ * dataMode.ts — client-side projection of the server-authorized viewer session.
  *
  * Two data modes:
  *  - 'trim' (default) — the public view. On a dynamic server every /api request
@@ -7,24 +7,29 @@
  *    (SQLITE_PATH_PUBLIC). In a static build the prebaked public snapshot is
  *    served through dataSource.
  *  - 'full' — the private full LIMS mirror through the default /api routes.
- *    Selecting it requires an approved username (or the `dev` bypass).
+ *    It is entered only when the server reports an approved viewer session.
  *
- * A fresh page load always starts in public mode with no approval. Mode and
- * approval live in module memory only: reloading the page (or opening a new
- * tab) drops back to public and asks for the password again. We deliberately do
- * not persist either value in localStorage.
+ * There is no manual username/password mode and no localStorage persistence.
+ * The server owns KBase identity, approval, and full-data authorization; this
+ * module only mirrors the session returned by /api/auth/session.
  *
  * The profile is also a server contract: every route wraps its handler in
  * withRequestProfile(), which reads `?profile=public` and selects the matching
  * SQLite file for the whole request.
  */
 import { fetchData, IS_STATIC, BASE_PATH } from './dataSource';
+import type { ViewerSession } from './viewerSession';
 
 export type DataMode = 'trim' | 'full';
 
 export const DATA_MODE_EVENT = 'lims:datamode';
+export const AUTH_ERROR_EVENT = 'lims:autherror';
 
-// Module memory, intentionally not localStorage: a reload starts public again.
+export interface AuthErrorDetail {
+  status: number;
+}
+
+// Module memory only. A reload starts public and re-resolves the server session.
 let currentMode: DataMode = 'trim';
 let currentApprovedUser: string | null = null;
 
@@ -37,11 +42,11 @@ export function getDataMode(): DataMode {
   return currentMode;
 }
 
-/**
- * Switch mode. Full mode is refused unless an approved user is present (the
- * `dev` bypass satisfies validateApproval). Static builds have no private
- * server, so they stay on the public snapshot.
- */
+/** Approved user for this page session only; null for every non-approved state. */
+export function getApprovedUser(): string | null {
+  return currentApprovedUser;
+}
+
 function dispatchModeEvent(): void {
   if (typeof window === 'undefined') return;
   const ev = typeof CustomEvent === 'function'
@@ -50,34 +55,49 @@ function dispatchModeEvent(): void {
   window.dispatchEvent(ev);
 }
 
-export function setDataMode(mode: DataMode): void {
-  if (mode === 'full' && (IS_STATIC || !currentApprovedUser)) return;
-  currentMode = mode;
-  dispatchModeEvent();
+function dispatchAuthError(status: number): void {
+  if (typeof window === 'undefined') return;
+  const detail: AuthErrorDetail = { status };
+  const ev = typeof CustomEvent === 'function'
+    ? new CustomEvent(AUTH_ERROR_EVENT, { detail })
+    : new Event(AUTH_ERROR_EVENT);
+  window.dispatchEvent(ev);
 }
 
-/** Approved user for this page session only; null after every fresh load. */
-export function getApprovedUser(): string | null {
-  return currentApprovedUser;
-}
-
-export function setApprovedUser(name: string | null): void {
-  currentApprovedUser = name ? name : null;
-  dispatchModeEvent();
+export interface ApplyViewerSessionOptions {
+  /**
+   * Activate full mode for an approved session. Defaults to true. Pass false
+   * to record the approval while keeping the public projection.
+   */
+  activateFull?: boolean;
+  /**
+   * Development-only: activate full even without an approved session. The
+   * server's development bypass must allow the request.
+   */
+  forceFull?: boolean;
 }
 
 /**
- * Approve a user and enter full mode in one transition. The unlock dialog uses
- * this so listeners see one change: setting approval while still in public mode
- * would otherwise trigger a wasted public refetch before the full one.
+ * Apply the server-resolved viewer session to local mode. Approved sessions
+ * enter full mode by default; pass `activateFull: false` to keep the public
+ * projection while still recording the approved user. `forceFull` is the
+ * development-only escape hatch used by the header's five-click switch.
+ * Every other state (and every static build) is public. A single change event
+ * fires only when the mode or approved user changes.
  */
-export function unlockFullView(name: string): boolean {
-  const trimmed = name.trim();
-  if (IS_STATIC || !trimmed) return false;
-  currentApprovedUser = trimmed;
-  currentMode = 'full';
+export function applyViewerSession(
+  session: ViewerSession,
+  options: ApplyViewerSessionOptions = {},
+): void {
+  const approved = !IS_STATIC && session.status === 'approved';
+  const activateFull = !IS_STATIC
+    && (options.forceFull === true || (approved && options.activateFull !== false));
+  const nextMode: DataMode = activateFull ? 'full' : 'trim';
+  const nextUser = approved ? session.user : null;
+  if (currentMode === nextMode && currentApprovedUser === nextUser) return;
+  currentMode = nextMode;
+  currentApprovedUser = nextUser;
   dispatchModeEvent();
-  return true;
 }
 
 /** Subscribe to mode/approval changes from this page. Returns an unsubscribe fn. */
@@ -87,27 +107,11 @@ export function onDataModeChange(cb: () => void): () => void {
   return () => window.removeEventListener(DATA_MODE_EVENT, cb);
 }
 
-export type ApprovalResult = { ok: true; as: string } | { ok: false };
-
 /**
- * Pure approval check against the private, user-editable approved list
- * (src/config/approvedUsers.json). Special dev bypass: "dev" in any case.
- * The only failure signal is { ok: false } — the list is never revealed.
+ * Add/replace `profile` on a same-origin /api URL, preserving any other query
+ * parameters. Absolute URLs and non-API paths are returned unchanged.
  */
-export function validateApproval(name: string, users: readonly string[]): ApprovalResult {
-  const trimmed = name.trim();
-  if (trimmed.toLowerCase() === 'dev') return { ok: true, as: 'dev' };
-  const needle = trimmed.toLowerCase();
-  if (!needle) return { ok: false };
-  const hit = users.some(u => typeof u === 'string' && u.trim().toLowerCase() === needle);
-  return hit ? { ok: true, as: trimmed } : { ok: false };
-}
-
-/**
- * Add `profile=public` to a same-origin /api URL, preserving any existing
- * query parameters. Absolute URLs and non-API paths are returned unchanged.
- */
-export function withProfileParam(url: string, profile: 'public' = 'public'): string {
+export function withProfileParam(url: string, profile: 'public' | 'full' = 'public'): string {
   let u = url;
   if (BASE_PATH && u.startsWith(BASE_PATH)) u = u.slice(BASE_PATH.length);
   if (!u.startsWith('/api/')) return url;
@@ -116,29 +120,33 @@ export function withProfileParam(url: string, profile: 'public' = 'public'): str
   const withoutHash = hashIndex >= 0 ? u.slice(0, hashIndex) : u;
   const [path, query = ''] = withoutHash.split('?');
   const params = new URLSearchParams(query);
-  if (!params.has('profile')) params.set('profile', profile);
+  params.set('profile', profile);
   const qs = params.toString();
   return `${path}${qs ? `?${qs}` : ''}${hash}`;
 }
 
 /**
- * Public-mode API URL. Static builds already serve prebaked artifacts via
- * dataSource, so the URL is left alone there; dynamic builds add the profile
- * parameter that selects the public SQLite database server-side.
+ * API URL for the active mode. Static builds already serve prebaked artifacts
+ * via dataSource, so the URL is left alone there. Dynamic builds always make
+ * the profile explicit: full requests are authorized server-side, and public
+ * requests select the trimmed database.
  */
 export function mapViewerApiUrl(url: string, mode: DataMode = getDataMode()): string {
-  if (mode !== 'trim') return url;
   if (IS_STATIC) return url;
-  return withProfileParam(url, 'public');
+  return withProfileParam(url, mode === 'full' ? 'full' : 'public');
 }
 
 /**
- * Drop-in wrapper around dataSource.fetchData. In static builds both modes serve
- * the prebaked public snapshot. On a dynamic server public mode tags every /api
- * request with `profile=public`; filtering and scoping happen in SQL, not in the
- * browser.
+ * Drop-in wrapper around dataSource.fetchData. A full request that is rejected
+ * (403) or cannot be authorized during an auth outage (503) emits an
+ * AUTH_ERROR_EVENT so the shell can clear full state and revalidate.
  */
 export async function fetchDataMode(url: string, init?: RequestInit): Promise<Response> {
   if (IS_STATIC) return fetchData(url, init);
-  return fetchData(mapViewerApiUrl(url, getDataMode()), init);
+  const mode = getDataMode();
+  const response = await fetchData(mapViewerApiUrl(url, mode), init);
+  if (mode === 'full' && (response.status === 403 || response.status === 503)) {
+    dispatchAuthError(response.status);
+  }
+  return response;
 }

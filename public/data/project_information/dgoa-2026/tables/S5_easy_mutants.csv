@@ -1,0 +1,21 @@
+EASy ID,Amplified dgoA allele,Amplified Parent Population,Mutated DNA added during EASy,Initial Copy Number,Final Copy Number,Number of Days of Serial Transfer,Sub-Population,EASy Isolates
+1.,dgoA52586 encodes DgoA*,ACN2674,No,8-20,1-5,259,ACN2674 C,ACN2791
+1.,dgoA52586 encodes DgoA*,ACN2674,No,8-20,1-5,259,ACN2674 C,ACN2796
+1.,dgoA52586 encodes DgoA*,ACN2674,No,8-20,1-5,259,ACN2674 C,ACN2797
+1.,dgoA52586 encodes DgoA*,ACN2674,No,8-20,1-5,259,ACN2674 C,ACN2819
+1.,dgoA52586 encodes DgoA*,ACN2674,No,8-20,1-5,259,ACN2674 C,ACN2821
+1.,dgoA52586 encodes DgoA*,ACN2674,No,8-20,1-5,259,ACN2674 C,ACN2822
+1.,dgoA52586 encodes DgoA*,ACN2674,No,8-20,1-5,259,ACN2674 C,ACN2823
+2.,dgoA52666 encodes DgoA Ec,ACN2677,No,112-148,8-24,181,ACN2677 A,ACN3246
+2.,dgoA52666 encodes DgoA Ec,ACN2677,No,112-148,8-24,181,ACN2677 B,ACN3248
+2.,dgoA52666 encodes DgoA Ec,ACN2677,No,112-148,8-24,181,ACN2677 C,ACN3251
+3.,dgoA52666 encodes DgoA,ACN2765,No,10-27,17-32,137,ACN2765 A,ACN3262
+3.,dgoA52666 encodes DgoA,ACN2765,No,10-27,17-32,137,ACN2765 B,ACN3265
+3.,dgoA52666 encodes DgoA,ACN2765,No,10-27,17-32,137,ACN2765 C,ACN3796
+4.,dgoA52586 encodes DgoA*,ACN2762,No,16-17,3-4,258,ACN2762 A,ACN3256
+4.,dgoA52586 encodes DgoA*,ACN2762,No,16-17,3-4,258,ACN2762 B,ACN3259
+4.,dgoA52586 encodes DgoA*,ACN2762,No,16-17,3-4,258,ACN2762 C,ACN3260
+5.,dgoA52666 encodes DgoA,ACN2852,No,50-55,9-13,207,ACN2852 B,ACN3477
+"6,",dgoA52666 encodes DgoA Ec,ACN2852 B,"Yes, DNA encoding DgoA* (Figure 9)",50,1,326,A (Orange),ACN3015
+"6,",dgoA52666 encodes DgoA Ec,ACN2852 B,"Yes, DNA encoding DgoA* (Figure 9)",50,1,326,B (Gray),ACN3021
+"6,",dgoA52666 encodes DgoA Ec,ACN2852 B,"Yes, DNA encoding DgoA* (Figure 9)",50,1,326,C (Yellow),ACN3027

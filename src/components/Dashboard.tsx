@@ -1,19 +1,26 @@
 'use client';
 
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import dynamic from 'next/dynamic';
-import { fetchData, IS_STATIC, BASE_PATH } from '../lib/dataSource';
-import { fetchDataMode } from '../lib/dataMode';
-import { getDataMode, setDataMode, getApprovedUser, onDataModeChange, unlockFullView, validateApproval, defaultDataMode, type DataMode } from '../lib/dataMode';
+import { IS_STATIC, BASE_PATH } from '../lib/dataSource';
+import {
+  AUTH_ERROR_EVENT,
+  applyViewerSession,
+  fetchDataMode,
+  getDataMode,
+  onDataModeChange,
+  type AuthErrorDetail,
+  type DataMode,
+} from '../lib/dataMode';
+import { fetchViewerSession, type ViewerSession } from '../lib/viewerSession';
 import { DEPLOYMENT_CHANNELS, type BuildInfo, type DeploymentChannel } from '../lib/buildInfo';
 import { releaseNotes } from '../lib/releaseNotes';
-import { PROJECT_TITLE, PROJECT_TITLE_SHORT, PROJECT_SUBTITLE, migrateActiveView, restoreActiveView, navigationSections, type ActiveView, type MutationTab } from '../lib/navigation';
-import { APPROVED_USERS, detectKbaseUser, viewerModeFor, type KbaseIdentity } from '../lib/kbaseAuth';
+import { PROJECT_TITLE, PROJECT_TITLE_SHORT, PROJECT_SUBTITLE, migrateActiveView, restoreActiveView, navigationSections, navigationSectionsForTables, type ActiveView, type MutationTab } from '../lib/navigation';
 import {
-  Database, Search, Sun, Moon, Table2,
+  Sun, Moon,
   Server, HardDrive, Info, RefreshCw, AlertCircle,
   ChevronLeft, ChevronRight, X, GitBranch,
-  BookOpen, ScrollText, Link, Check,
+  BookOpen, ScrollText, Link, Check, Bug,
 } from 'lucide-react';
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
@@ -21,6 +28,7 @@ import HelpCenter from './HelpCenter';
 import Tutorial, { type TourStep } from './Tutorial';
 import type { GuideAction } from './GuideAssistant';
 import { useModalDialog } from './viewers/useModalDialog';
+import DevAccessDialog from './DevAccessDialog';
 import Tooltip from './viewers/Tooltip';
 
 function cn(...inputs: ClassValue[]) {
@@ -34,17 +42,6 @@ interface TableInfo {
   rowCount: number;
 }
 
-// Legacy / superseded tables. These are older mirrors that are strict subsets of
-// (or have been replaced by) a canonical table, and are a common source of
-// "I picked the wrong table and the data looked off" confusion. We keep them
-// reachable but push them to the bottom of the list and tag them so the
-// canonical table is the obvious choice.
-//   Seqsamples   -> superseded by Seq_samples (strict subset, missing newer orders)
-//   Seqorders    -> superseded by Seq_orders
-//   dgoA_alleles_old -> superseded by dgoA_alleles_new
-const LEGACY_TABLES = new Set<string>(['Seqsamples', 'Seqorders', 'dgoA_alleles_old']);
-const isLegacyTable = (name: string) => LEGACY_TABLES.has(name);
-
 interface DashboardProps {
   initialTables: string[];
   buildInfo: BuildInfo;
@@ -53,8 +50,17 @@ interface DashboardProps {
 type DbType = 'sqlite' | 'mysql';
 
 const ACTIVE_TABLE_KEY = 'lims:activeTable';
-const SIDEBAR_COLLAPSED_KEY = 'lims:sidebarCollapsed';
+// v2: the old key defaulted to collapsed, so a stored '1' cannot distinguish
+// an explicit user collapse from the old icon-rail default.
+const SIDEBAR_COLLAPSED_KEY = 'lims:sidebarCollapsed:v2';
 const ACTIVE_VIEW_KEY = 'lims:activeView';
+
+/**
+ * Development-only data-source switch: five consecutive clicks on the header
+ * mode badge flip between the public and full projections. Production builds
+ * keep the server-driven auto-full behavior.
+ */
+const DEV_MODE_SWITCH = process.env.NODE_ENV === 'development' && !IS_STATIC;
 
 const MutationExplorer = dynamic(() => import('./MutationExplorer'), { ssr: false, loading: () => <div className="p-4 text-sm text-[var(--text-soft)]">Loading Mutation Explorer…</div> });
 const ProjectOverview = dynamic(() => import('./projectInfo/ProjectOverview'), { ssr: false });
@@ -62,7 +68,7 @@ const ProjectTeam = dynamic(() => import('./projectInfo/ProjectTeam'), { ssr: fa
 const PublishedDatasets = dynamic(() => import('./projectInfo/PublishedDatasets'), { ssr: false });
 const PlateDesignWorkspace = dynamic(() => import('./PlateDesignWorkspace'), { ssr: false, loading: () => <div className="p-4 text-sm text-[var(--text-soft)]">Loading Plate Design…</div> });
 const GuideAssistant = !IS_STATIC ? dynamic(() => import('./GuideAssistant'), { ssr: false }) : null;
-const DataTable = dynamic(() => import('./DataTable'), { ssr: false, loading: () => <div className="p-4 text-sm text-[var(--text-soft)]">Loading table browser…</div> });
+const DatabaseTablesWorkspace = dynamic(() => import('./DatabaseTablesWorkspace'), { ssr: false, loading: () => <div className="p-4 text-sm text-[var(--text-soft)]">Loading table browser…</div> });
 
 interface MirrorInfo {
   driver: 'sqlite' | 'mysql';
@@ -75,6 +81,7 @@ interface MirrorInfo {
 interface ManifestInfo {
   generatedAt?: string;
   source?: string;
+  profile?: 'trimmed' | 'full';
   snapshot?: {
     path?: string;
     at?: string;
@@ -92,15 +99,8 @@ function formatSnapshot(iso?: string): string {
   return cleaned.length >= 16 ? cleaned.slice(0, 16) : cleaned;
 }
 
-function formatCount(n: number): string {
-  if (n >= 1_000_000) return (n / 1_000_000).toFixed(n >= 10_000_000 ? 0 : 1) + 'M';
-  if (n >= 1_000) return (n / 1_000).toFixed(n >= 10_000 ? 0 : 1) + 'k';
-  return n.toLocaleString();
-}
-
 export default function Dashboard({ initialTables, buildInfo }: DashboardProps) {
   const [activeTable, setActiveTable] = useState<string>('');
-  const [searchQuery, setSearchQuery] = useState('');
   const [dark, setDark] = useState(false);
   const [mounted, setMounted] = useState(false);
 
@@ -126,31 +126,39 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
   const [mysqlDatabase, setMysqlDatabase] = useState('lims');
   const [, setSwitching] = useState(false);
   const [switchError, setSwitchError] = useState<string | null>(null);
-  // Icon rail is the default (Henry's feedback); the expand chevron opens the labeled panel.
-  const [collapsed, setCollapsed] = useState(true);
-  // Public-default (m0157): open the curated sample viewer unless Full view is already approved; full mode in server mode opens database tables.
-  const [activeView, setActiveView] = useState<ActiveView>(getDataMode() === 'trim' ? 'viewer:samples' : 'tables');
+  // Expanded by default; only an explicit user collapse is remembered.
+  const [collapsed, setCollapsed] = useState(false);
+  const [sidebarPreferenceReady, setSidebarPreferenceReady] = useState(false);
+  // Public-default until the server session resolves. `checking` renders a
+  // neutral loading surface so an approved initial load goes straight to full
+  // without flashing public data.
+  const [activeView, setActiveView] = useState<ActiveView>('viewer:samples');
   const [mutationTab, setMutationTab] = useState<MutationTab>('samples');
   const [mutationExplorerEpoch, setMutationExplorerEpoch] = useState(0);
-  // Manual full-view data mode (E34/m0139): 'full' = live /api routes, 'trim' =
-  // the prebaked public snapshot. React state mirrors localStorage so every open
-  // tab syncs via onDataModeChange (storage + custom event); dataModeEpoch mirrors
-  // mutationExplorerEpoch so viewers refetch through the mapped URLs on a switch.
-  const [dataMode, setDataModeState] = useState<DataMode>(() => defaultDataMode());
+  const [viewerSession, setViewerSession] = useState<ViewerSession | 'checking'>('checking');
+  const [authUnavailable, setAuthUnavailable] = useState(false);
+  const [devDialogOpen, setDevDialogOpen] = useState(false);
+  const [dbConfigAllowed, setDbConfigAllowed] = useState(false);
+  const [dataMode, setMode] = useState<DataMode>(() => getDataMode());
   const [dataModeEpoch, setDataModeEpoch] = useState(0);
-  const [approvedUser, setApprovedUserState] = useState<string | null>(null);
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- Hydrates the persisted mode after mount (SSR-safe init above).
-    setDataModeState(getDataMode());
-    setApprovedUserState(getApprovedUser());
-    const unsubscribe = onDataModeChange(() => {
-      setDataModeState(getDataMode());
-      setApprovedUserState(getApprovedUser());
-      setDataModeEpoch(epoch => epoch + 1);
-    });
-    return unsubscribe;
-  }, []);
+  // Table inventory for the active data profile. Drives which assay viewers are
+  // offered at all: trim snapshots omit verAB/dgoA, so their sidebar
+  // destinations must not appear there. The epoch is stored with the response
+  // so a config fetched for the previous profile cannot keep stale destinations
+  // visible during a switch.
+  const [configInventory, setConfigInventory] = useState<{ epoch: number; tables: string[] | null } | null>(null);
+  const configTables = configInventory?.epoch === dataModeEpoch ? configInventory.tables : null;
+  const dataModeRef = useRef(dataMode);
   const [mirrorInfo, setMirrorInfo] = useState<MirrorInfo | null>(null);
+  const [healthInfo, setHealthInfo] = useState<{ driver?: string; bytes?: number } | null>(null);
+  const mirrorRequestRef = useRef(0);
+  const healthRequestRef = useRef(0);
+  const sessionCheckInFlightRef = useRef(false);
+  const lastSessionCheckRef = useRef(0);
+  const lastAuthErrorAtRef = useRef(0);
+  const mountedRef = useRef(true);
+  const initialSessionResolvedRef = useRef(false);
+  const modeClickRef = useRef<{ count: number; last: number }>({ count: 0, last: 0 });
   // Single header "Details" menu: snapshot + database + mirror + version folded into one
   // dropdown (Henry's feedback — the separate popover buttons crowded the top bar).
   const [showDetails, setShowDetails] = useState(false);
@@ -159,23 +167,161 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
   const changesRef = useRef<HTMLDivElement>(null);
   const [manifestInfo, setManifestInfo] = useState<ManifestInfo | null>(null);
   const [manifestError, setManifestError] = useState(false);
-  // KBase identity (client-side, fail-closed): header badge + viewer mode only in
-  // this increment — no tab or feature is gated or removed. Mode lives in React
-  // state only; persistence (additive lims:ui:viewerMode) is deferred until the
-  // key-enum probe stays all-true. The probe targets kbase.us, not our API, so it
-  // also runs in IS_STATIC (the KIND deployment); on non-KBase origins CORS fails
-  // -> null -> public badge, no breakage.
-  const [kbaseIdentity, setKbaseIdentity] = useState<KbaseIdentity | null>(null);
-  useEffect(() => {
-    let cancelled = false;
-    detectKbaseUser().then(id => {
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- Async identity probe result.
-      if (!cancelled) setKbaseIdentity(id);
-    });
-    return () => { cancelled = true; };
-  }, []);
-  const viewerMode = viewerModeFor(kbaseIdentity, APPROVED_USERS);
   const channelInfo = DEPLOYMENT_CHANNELS[buildInfo.channel];
+
+  const sessionReady = viewerSession !== 'checking';
+  const sessionApproved = viewerSession !== 'checking' && viewerSession.status === 'approved';
+  const canConfigureDb = dbConfigAllowed
+    && viewerSession !== 'checking'
+    && viewerSession.status === 'approved'
+    && viewerSession.actor === 'dev';
+
+  const resetTableInventory = useCallback(() => {
+    // Prevent an in-flight response for the previous profile from repopulating
+    // this page while the active profile is loading.
+    tablesRequestRef.current += 1;
+    setTables([]);
+    setTablesLoading(true);
+    setActiveTable('');
+    setConfigInventory(null);
+  }, []);
+
+  const clearFullState = useCallback(() => {
+    // Drop private derived state when leaving the full profile.
+    setMirrorInfo(null);
+    setHealthInfo(null);
+    setDbPath('');
+    setDbConfigAllowed(false);
+    setSwitchError(null);
+  }, []);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
+
+  useEffect(() => {
+    return onDataModeChange(() => {
+      const next = getDataMode();
+      const previous = dataModeRef.current;
+      dataModeRef.current = next;
+      setMode(next);
+      if (previous === next) return;
+      setDataModeEpoch(epoch => epoch + 1);
+      resetTableInventory();
+      if (next === 'trim' && !IS_STATIC) {
+        clearFullState();
+      }
+    });
+  }, [clearFullState, resetTableInventory]);
+
+  const revalidateSession = useCallback(async (options?: { force?: boolean }) => {
+    if (sessionCheckInFlightRef.current) return;
+    const now = Date.now();
+    if (!options?.force && now - lastSessionCheckRef.current < 30_000) return;
+    sessionCheckInFlightRef.current = true;
+    lastSessionCheckRef.current = now;
+    try {
+      const session = await fetchViewerSession();
+      if (!mountedRef.current) return;
+      // Developer builds start public and only enter full when the header
+      // badge asks for it; production keeps the server-driven auto-full path.
+      // Revalidations preserve whichever projection is already active.
+      const forceFull = DEV_MODE_SWITCH && getDataMode() === 'full';
+      const activateFull = DEV_MODE_SWITCH ? false : session.status === 'approved';
+      applyViewerSession(session, { activateFull, forceFull });
+      // Keep mode and session in the same render so full starts without a
+      // public data request/flash.
+      setMode(getDataMode());
+      setViewerSession(session);
+      setAuthUnavailable(session.status === 'unavailable');
+      if (!initialSessionResolvedRef.current) {
+        initialSessionResolvedRef.current = true;
+        if (!IS_STATIC) {
+          setActiveView(view => getDataMode() === 'full'
+            ? 'tables'
+            : view === 'tables' ? 'projectOverview' : view);
+        }
+      }
+    } finally {
+      sessionCheckInFlightRef.current = false;
+    }
+  }, []);
+
+  // Development-only: switch to the full LIMS profile. Used by the five-click
+  // badge and by the "Load full data" action on assay-unavailable pages.
+  const requestFullData = useCallback(() => {
+    if (!DEV_MODE_SWITCH) return;
+    const session = viewerSession === 'checking' ? { status: 'anonymous' as const } : viewerSession;
+    applyViewerSession(session, { forceFull: true });
+  }, [viewerSession]);
+
+  // Developer-only: five consecutive clicks on the header mode badge switch
+  // between the public and full data projections.
+  const handleModeBadgeClick = useCallback(() => {
+    if (!DEV_MODE_SWITCH) return;
+    const now = Date.now();
+    const clicks = modeClickRef.current;
+    if (now - clicks.last > 1500) clicks.count = 0;
+    clicks.count += 1;
+    clicks.last = now;
+    if (clicks.count < 5) return;
+    clicks.count = 0;
+
+    if (dataMode === 'full') {
+      const session = viewerSession === 'checking' ? { status: 'anonymous' as const } : viewerSession;
+      applyViewerSession(session, { activateFull: false });
+      return;
+    }
+    requestFullData();
+  }, [dataMode, viewerSession, requestFullData]);
+
+  useEffect(() => {
+    void revalidateSession({ force: true });
+    const onFocus = () => { void revalidateSession(); };
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') void revalidateSession();
+    };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [revalidateSession]);
+
+  // A full-profile API refused/misreported the session: drop to public (or the
+  // honest unavailable state) and ask the server again.
+  useEffect(() => {
+    const onAuthError = (event: Event) => {
+      const detail = (event as CustomEvent<AuthErrorDetail>).detail;
+      if (!detail || (detail.status !== 403 && detail.status !== 503)) return;
+      if (detail.status === 403) {
+        applyViewerSession({ status: 'anonymous' });
+        setMode(getDataMode());
+        setViewerSession({ status: 'anonymous' });
+        setAuthUnavailable(false);
+      } else {
+        applyViewerSession({ status: 'unavailable' });
+        setMode(getDataMode());
+        setViewerSession({ status: 'unavailable' });
+        setAuthUnavailable(true);
+      }
+      void revalidateSession({ force: true });
+    };
+    window.addEventListener(AUTH_ERROR_EVENT, onAuthError);
+    return () => window.removeEventListener(AUTH_ERROR_EVENT, onAuthError);
+  }, [revalidateSession]);
+
+  // Hidden developer entry point: the token itself is never placed in the URL.
+  useEffect(() => {
+    try {
+      if (new URLSearchParams(window.location.search).get('dev') === '1') {
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- Opens the explicitly requested dev dialog after mount.
+        setDevDialogOpen(true);
+      }
+    } catch {}
+  }, []);
   const manifestUrl = useMemo(() => `${BASE_PATH}/data/manifest.json`, []);
 
   // Help system: Guide (how-do-I + prompt builder), full Help center, and the
@@ -270,14 +416,13 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
   // The persisted top-level destination is authoritative, including legacy views.
   // Only sessions without a top-level destination may restore the old plate tab.
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- One-time browser storage hydration.
     try {
-      const c = localStorage.getItem(SIDEBAR_COLLAPSED_KEY);
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- Restores browser-local sidebar state. Icon rail is the default; only an explicit expand ('0') opens the labeled panel.
-      if (c === '0') setCollapsed(false);
       const stored = localStorage.getItem(ACTIVE_VIEW_KEY);
       const oldTab = localStorage.getItem('lims:mutation:tab');
       const restored = restoreActiveView(stored, oldTab);
       if (oldTab === 'plateDesign') localStorage.setItem('lims:mutation:tab', 'samples');
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- One-time browser storage hydration.
       setActiveView(restored);
       // Share-link restore (H3, additive): a URL hash #v=...&tab=...&sel=... is
       // applied once on load and wins over stored state. It writes only existing
@@ -301,34 +446,40 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
   useEffect(() => {
     const item = navigationSections.flatMap(section => section.items).find(entry => entry.view === activeView);
     if (item?.tab) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- Navigation entries own their tab projection.
       setMutationTab(item.tab);
       try { localStorage.setItem('lims:mutation:tab', item.tab); } catch {}
       setMutationExplorerEpoch(epoch => epoch + 1);
     }
   }, [activeView]);
 
-  // In trim mode the raw Database Tables section is hidden (server-only surface
-  // with no prebaked equivalent). Static builds keep it: there both modes serve
-  // the same prebaked data and the mode control is badge-only (E34).
+  // Assay viewers are data-driven: verAB Variants and dgoA Alleles are only
+  // offered when the active profile actually has their source tables. The trim
+  // snapshot omits both, so showing those destinations led to dead pages that
+  // silently fell back to Comparative Mutations. Project Databases stays
+  // visible in every profile; the table directory itself reports what the
+  // active profile contains.
   const visibleSections = useMemo(
-    () => (IS_STATIC || dataMode !== 'trim')
-      ? navigationSections
-      : navigationSections.filter(section => section.label !== 'Project Databases'),
-    [dataMode],
+    () => navigationSectionsForTables(navigationSections, configTables),
+    [configTables],
   );
 
-  // Never strand the user on the hidden tables view when trim engages.
+  // Sidebar is expanded by default. Restore an explicit collapse once, then
+  // persist only user-driven changes.
   useEffect(() => {
-    if (!IS_STATIC && dataMode === 'trim' && activeView === 'tables') {
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- Trim mode hides the raw table surface; leave it.
-      setActiveView('projectOverview');
+    if (!sidebarPreferenceReady) {
+      try {
+        if (localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === '1') {
+          // eslint-disable-next-line react-hooks/set-state-in-effect -- Restores an explicit user collapse after mount.
+          setCollapsed(true);
+        }
+      } catch {}
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- Marks the one-time preference read complete.
+      setSidebarPreferenceReady(true);
+      return;
     }
-  }, [dataMode, activeView]);
-
-  // Persist sidebar state
-  useEffect(() => {
     try { localStorage.setItem(SIDEBAR_COLLAPSED_KEY, collapsed ? '1' : '0'); } catch {}
-  }, [collapsed]);
+  }, [collapsed, sidebarPreferenceReady]);
 
   // Restore previously selected table once tables arrive
   useEffect(() => {
@@ -351,8 +502,9 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
     try { localStorage.setItem(ACTIVE_TABLE_KEY, activeTable); } catch {}
   }, [activeTable]);
 
-  // Load tables + counts + db config
+  // Load tables + counts + db config once the session has resolved.
   const refreshTables = async () => {
+    if (!sessionReady) return;
     const seq = ++tablesRequestRef.current;
     setTablesLoading(true);
     try {
@@ -364,7 +516,12 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
       const tbl = await tblRes.json();
       if (seq !== tablesRequestRef.current) return;
       setDbType(cfg.type);
+      setConfigInventory({
+        epoch: dataModeEpoch,
+        tables: Array.isArray(cfg.tables) ? cfg.tables as string[] : null,
+      });
       setDbConnected(!cfg.error && !tbl.error);
+      setDbConfigAllowed(cfg?.capabilities?.dbConfig === true);
       if (cfg.mysqlHost) setMysqlHost(cfg.mysqlHost);
       if (cfg.mysqlPort) setMysqlPort(String(cfg.mysqlPort));
       if (cfg.mysqlDatabase) setMysqlDatabase(cfg.mysqlDatabase);
@@ -380,12 +537,14 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
   };
 
   useEffect(() => {
+    if (!sessionReady) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- Refetches tables when the data profile changes.
     refreshTables();
 
-  }, [dataModeEpoch]);
+  }, [dataModeEpoch, sessionReady]);
 
   const refreshMirror = async () => {
+    if (!sessionReady) return;
     try {
       const r = await fetchDataMode('/api/mirror-info');
       if (!r.ok) return;
@@ -394,9 +553,10 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
     } catch {}
   };
   useEffect(() => {
+    if (!sessionReady) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- Refetches mirror metadata when the profile changes.
     refreshMirror();
-  }, [dbType, dataModeEpoch]);
+  }, [dbType, dataModeEpoch, sessionReady]);
 
   // Close the header Details menu on outside click.
   useEffect(() => {
@@ -417,17 +577,10 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
     return () => document.removeEventListener('mousedown', handler);
   }, [showChangesPanel]);
 
-  // Full-view approve dialog (E34/m0139 manual workaround). Snapshot/DB/mirror/version
-  // details moved into the single header Details menu (showDetails/detailsRef above).
-  const [showApprove, setShowApprove] = useState(false);
-  const [approveName, setApproveName] = useState('');
-  const [approveError, setApproveError] = useState<string | null>(null);
-  const [healthInfo, setHealthInfo] = useState<{ driver?: string; bytes?: number } | null>(null);
   useModalDialog(showDetails, () => setShowDetails(false));
-  useModalDialog(showApprove, () => setShowApprove(false));
   // Dynamic-only: db driver + bytes for the snapshot popover, from /api/health.
   useEffect(() => {
-    if (IS_STATIC) return;
+    if (IS_STATIC || !sessionReady) return;
     let cancelled = false;
     fetchDataMode('/api/health')
       .then(async r => (r.ok ? r.json() : null))
@@ -436,31 +589,10 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
       })
       .catch(() => {});
     return () => { cancelled = true; };
-  }, [dataModeEpoch]);
-
-  const openApprove = () => {
-    setApproveError(null);
-    setShowDetails(false);
-    setShowApprove(true);
-  };
-  const approve = () => {
-    const result = validateApproval(approveName, APPROVED_USERS);
-    if (!result.ok) {
-      // The approved list is never revealed — the only failure signal is this line.
-      setApproveError('Username not recognized.');
-      return;
-    }
-    // One transition (approval + full) so listeners refetch once, for full.
-    if (!unlockFullView(result.as)) {
-      setApproveError('Full view is unavailable in this build.');
-      return;
-    }
-    setShowApprove(false);
-    setApproveName('');
-    setApproveError(null);
-  };
+  }, [dataModeEpoch, sessionReady]);
 
   useEffect(() => {
+    if (!sessionReady) return;
     // Small manifest; the snapshot control needs it in every build/mode to name
     // the prebaked dataset (the Changes panel is static-only but reuses it).
     let cancelled = false;
@@ -482,7 +614,7 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
         }
       });
     return () => { cancelled = true; };
-  }, [manifestUrl]);
+  }, [manifestUrl, sessionReady]);
 
   const toggleTheme = () => {
     const next = !dark;
@@ -492,11 +624,10 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
   };
 
   const switchDatabase = async (type: DbType) => {
-    // The database switcher configures the private, full view's server
-    // connection. Public mode is a fixed prebaked snapshot and must not be able
-    // to repoint the server at the full DB.
-    if (dataMode !== 'full') {
-      setSwitchError('Switch to full view before changing the server database.');
+    // The server also enforces this: only an approved dev actor with the
+    // AIALE_ALLOW_DB_CONFIG capability may repoint the private database.
+    if (!canConfigureDb) {
+      setSwitchError('Database configuration requires an approved developer session.');
       return;
     }
     setSwitching(true);
@@ -533,19 +664,6 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
     }
   };
 
-  const filteredTables = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    const base = q ? tables.filter(t => t.name.toLowerCase().includes(q)) : tables;
-    // Canonical tables first, legacy/superseded ones grouped at the bottom.
-    return [...base].sort((a, b) => {
-      const al = isLegacyTable(a.name) ? 1 : 0;
-      const bl = isLegacyTable(b.name) ? 1 : 0;
-      if (al !== bl) return al - bl;
-      return 0;
-    });
-  }, [tables, searchQuery]);
-
-  const totalRows = useMemo(() => tables.reduce((acc, t) => acc + (t.rowCount || 0), 0), [tables]);
   const manifestFiles = manifestInfo?.files ?? {};
   const dataVersion = mirrorInfo?.snapshot_at || mirrorInfo?.mtime;
   const publicSnapshot = manifestInfo?.snapshot;
@@ -563,10 +681,60 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
     ? (publicSnapshot?.at || manifestInfo?.generatedAt)
     : (dataVersion || publicSnapshot?.at || manifestInfo?.generatedAt);
 
+  const session = viewerSession === 'checking' ? null : viewerSession;
+  const fullActive = dataMode === 'full';
+  const fullAvailable = DEV_MODE_SWITCH && session?.status === 'approved';
+  const devToggleHint = DEV_MODE_SWITCH
+    ? fullActive
+      ? ' (five clicks for public)'
+      : ' (five clicks for full)'
+    : '';
+  const authBadgeLabel = IS_STATIC
+    ? 'Public · static snapshot'
+    : DEV_MODE_SWITCH
+      ? (fullActive ? 'Full' : 'Public')
+      : fullActive && session?.status === 'approved'
+        ? `Full · ${session.user}${session.actor === 'dev' ? ' (dev)' : ''}`
+        : fullActive
+          ? 'Full'
+          : session?.status === 'authenticated-unapproved'
+            ? `Public · ${session.user}`
+            : session?.status === 'unavailable'
+              ? 'Public · auth unavailable'
+              : 'Public';
+  const authBadgeTitle = IS_STATIC
+    ? 'Static build — public prebaked data only'
+    : fullActive && session?.status === 'approved'
+      ? `Full view — ${session.user} (${session.actor}) authorized by the server${devToggleHint}`
+      : fullActive
+        ? `Full view${devToggleHint}`
+        : session?.status === 'authenticated-unapproved'
+          ? `Signed in as ${session.user} — not approved for full view${devToggleHint}`
+          : session?.status === 'unavailable'
+            ? `Sign-in service unavailable — showing public data${devToggleHint}`
+            : fullAvailable
+              ? `Public view — full access is available${devToggleHint}`
+              : `Not signed in — public view${devToggleHint}`;
+
+  // Neutral session-resolution surface: no data requests or data workspaces
+  // mount until the server has answered.
+  if (viewerSession === 'checking') {
+    return (
+      <div className="flex h-full w-full items-center justify-center bg-[var(--surface-2)] text-[var(--text-soft)] text-sm" role="status" aria-live="polite">
+        <div className="flex items-center gap-2">
+          <RefreshCw className="w-4 h-4 animate-spin" />
+          <span>Checking viewer session…</span>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="flex flex-col h-full w-full">
-      {/* Top header */}
-      <header className="bg-[var(--surface)] border-b border-[var(--border)] px-4 py-2 flex items-center justify-between gap-3 shrink-0 z-20" style={{ boxShadow: 'var(--shadow-sm)' }}>
+      {/* Top header. z-50 keeps the Details popover above content-level sticky
+          table headers (z-30/z-40), which otherwise paint over it. Modal
+          overlays are later siblings at the same level, so they still win. */}
+      <header className="bg-[var(--surface)] border-b border-[var(--border)] px-4 py-2 flex items-center justify-between gap-3 shrink-0 z-50" style={{ boxShadow: 'var(--shadow-sm)' }}>
         <div className="flex items-center gap-2.5 min-w-0 flex-1">
           <div className="w-7 h-7 rounded-md bg-[var(--accent-600)] flex items-center justify-center text-white font-bold text-[13px] tracking-tight shrink-0" style={{ boxShadow: 'var(--shadow-sm)' }}>Æ</div>
           <div className="leading-tight min-w-0">
@@ -576,27 +744,25 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
         </div>
 
         <div className="flex items-center gap-2 flex-shrink-0">
-          {/* KBase identity badge — fail-closed; view state only, nothing is gated on it yet */}
+          {/* Auth/data badge. In development, five consecutive clicks switch
+              between the public and full projections. */}
           <span
-            role="status"
-            aria-live="polite"
-            className="lims-toolbtn cursor-default"
-            title={kbaseIdentity
-              ? `KBase user ${kbaseIdentity.user} — ${viewerMode === 'full' ? 'on the approved list: full view' : 'not on the approved list: public view'}`
-              : 'Not signed in to KBase — public view'}
-          >
-            {kbaseIdentity
-              ? `Signed in as ${kbaseIdentity.user} · ${viewerMode === 'full' ? 'full view' : 'public view'}`
-              : 'Public view'}
-          </span>
-          {/* Data mode chip (E34/m0139 manual full-view workaround) */}
-          <span
-            role="status"
-            className="lims-toolbtn cursor-default"
+            role={DEV_MODE_SWITCH ? 'button' : 'status'}
+            aria-live={DEV_MODE_SWITCH ? undefined : 'polite'}
+            tabIndex={DEV_MODE_SWITCH ? 0 : undefined}
+            onClick={DEV_MODE_SWITCH ? handleModeBadgeClick : undefined}
+            onKeyDown={DEV_MODE_SWITCH ? (event) => {
+              if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault();
+                handleModeBadgeClick();
+              }
+            } : undefined}
+            aria-label={DEV_MODE_SWITCH ? `${authBadgeLabel} data view` : undefined}
+            className={cn('lims-toolbtn', DEV_MODE_SWITCH ? 'cursor-pointer select-none' : 'cursor-default')}
             data-mode={dataMode}
-            title={dataMode === 'full' ? 'Full view — live LIMS database via /api/*' : 'Public view — prebaked snapshot (data/*.json)'}
+            title={authBadgeTitle}
           >
-            {dataMode === 'full' ? 'Full' : 'Public'}
+            {authBadgeLabel}
           </span>
 
           {/* Single details menu — snapshot, database connection, mirror and version
@@ -616,28 +782,23 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
             </button>
             {showDetails && (
               <div role="dialog" aria-modal="true" aria-label="Viewer details" className="absolute right-0 top-full mt-1 w-96 max-h-[80vh] overflow-y-auto bg-[var(--surface)] rounded-lg border border-[var(--border)] z-50 p-3 text-[11.5px] text-[var(--text)] lims-popover">
-                {/* View mode + full-view actions (E34/m0139) */}
+                {/* Read-only session/mode state; authorization is server-derived. */}
                 <div className="lims-label mb-1">View mode</div>
-                <div className="flex items-center gap-2 mb-2">
-                  <span className="lims-chip lims-chip-accent">{dataMode === 'full' ? 'Full' : 'Public'}</span>
+                <div className="flex items-center gap-2 mb-1">
+                  <span className="lims-chip lims-chip-accent" data-mode={dataMode}>{dataMode === 'full' ? 'Full' : 'Public'}</span>
                   <span className="text-[var(--text-soft)]">{dataMode === 'full' ? 'Live LIMS database via /api/*' : 'Prebaked public snapshot (data/*.json)'}</span>
                 </div>
-                {dataMode === 'full' ? (
-                  <div className="space-y-1.5">
-                    <p className="text-[11px] text-[var(--text-soft)]">Full view active — private dataset, this session only.</p>
-                    <button type="button" className="lims-btn lims-btn-ghost w-full justify-center" onClick={() => { setDataMode('trim'); setShowDetails(false); }}>Switch to public view</button>
-                  </div>
-                ) : approvedUser ? (
-                  <div className="space-y-1.5">
-                    <p className="text-[11px] text-[var(--text-soft)]">Public view active. Full view is unlocked for this session.</p>
-                    <button type="button" className="lims-btn lims-btn-primary w-full justify-center" onClick={() => { setDataMode('full'); setShowDetails(false); }}>Resume full view</button>
-                  </div>
-                ) : (
-                  <div className="space-y-1.5">
-                    <p className="text-[11px] text-[var(--text-soft)]">Public view active — prebaked snapshot. A password is required for full data.</p>
-                    <button type="button" className="lims-btn lims-btn-primary w-full justify-center" onClick={openApprove}>Unlock full view…</button>
-                  </div>
-                )}
+                <p className="text-[11px] text-[var(--text-soft)]">
+                  {IS_STATIC
+                    ? 'Static build — public data only.'
+                    : session?.status === 'approved'
+                      ? `Full view active for ${session.user} (${session.actor}).`
+                      : session?.status === 'authenticated-unapproved'
+                        ? `Signed in as ${session.user}; this account is not approved for full view.`
+                        : session?.status === 'unavailable'
+                          ? 'Sign-in is unavailable; showing public data with a retry notice.'
+                          : 'Public view active — sign in through KBase to request full access.'}
+                </p>
 
                 {/* Data snapshot */}
                 <div className="mt-3 pt-2 border-t border-[var(--border)]">
@@ -654,23 +815,20 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
                   </div>
                 </div>
 
-                {/* Database connection — full view only (public is a fixed prebaked snapshot) */}
-                {!IS_STATIC && (
+                {/* Database connection — server capability AND approved dev actor only. */}
+                {!IS_STATIC && canConfigureDb && (
                   <div className="mt-3 pt-2 border-t border-[var(--border)]">
                     <div className="lims-label mb-1 flex items-center gap-1.5">
                       Database connection
                       <span className={cn("inline-block w-1.5 h-1.5 rounded-full", dbConnected ? "bg-[var(--data-grow)]" : "bg-red-500")} />
                     </div>
                     <div className="text-[11px] text-[var(--text-soft)] mb-2 break-all">
-                      {dataMode !== 'full'
-                        ? 'Managed in full view — unlock full view to change the server database.'
-                        : dbType === 'sqlite'
-                          ? <>Current: <span className="lims-id">{dbPath || '(not set)'}</span></>
-                          : <>Current: <span className="lims-id">{mysqlHost}:{mysqlPort}/{mysqlDatabase}</span></>}
+                      {dbType === 'sqlite'
+                        ? <>Current: <span className="lims-id">{dbPath || '(not set)'}</span></>
+                        : <>Current: <span className="lims-id">{mysqlHost}:{mysqlPort}/{mysqlDatabase}</span></>}
                     </div>
                     <div className="flex gap-2 mb-2">
                       <button onClick={() => switchDatabase('sqlite')}
-                        disabled={dataMode !== 'full'}
                         className={cn("flex-1 flex items-center justify-center gap-2 px-3 py-2 rounded-md text-xs font-medium border transition-colors disabled:cursor-not-allowed disabled:opacity-50",
                           dbType === 'sqlite' && dbConnected
                             ? "bg-[var(--accent-50)] border-[var(--accent-300)] text-[var(--accent-700)]"
@@ -678,7 +836,6 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
                         <HardDrive className="w-3.5 h-3.5" /> SQLite
                       </button>
                       <button onClick={() => switchDatabase('mysql')}
-                        disabled={dataMode !== 'full'}
                         className={cn("flex-1 flex items-center justify-center gap-2 px-3 py-2 rounded-md text-xs font-medium border transition-colors disabled:cursor-not-allowed disabled:opacity-50",
                           dbType === 'mysql' && dbConnected
                             ? "bg-[var(--accent-50)] border-[var(--accent-300)] text-[var(--accent-700)]"
@@ -686,7 +843,7 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
                         <Server className="w-3.5 h-3.5" /> MySQL
                       </button>
                     </div>
-                    {dbType === 'mysql' && dataMode === 'full' && (
+                    {dbType === 'mysql' && (
                       <div className="grid grid-cols-2 gap-2 mb-2">
                         <input value={mysqlHost} onChange={e => setMysqlHost(e.target.value)} placeholder="Host" className="lims-input col-span-1" />
                         <input value={mysqlPort} onChange={e => setMysqlPort(e.target.value)} placeholder="Port" className="lims-input col-span-1" />
@@ -771,6 +928,14 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
         </div>
       </header>
 
+      {!IS_STATIC && authUnavailable && (
+        <div className="shrink-0 flex items-center justify-center gap-2 px-3 py-1.5 text-[11.5px] bg-amber-50 text-amber-900 border-b border-amber-200 dark:bg-amber-900/20 dark:text-amber-200 dark:border-amber-800" role="status">
+          <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+          <span>Sign-in is temporarily unavailable; showing public data.</span>
+          <button type="button" className="underline font-medium" onClick={() => void revalidateSession({ force: true })}>Retry</button>
+        </div>
+      )}
+
       {/* Main area */}
       <div className="flex flex-1 min-h-0">
         {/* Sidebar */}
@@ -780,8 +945,9 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
         )}>
           {!collapsed ? (
             <>
-              {/* Three-section navigation shell; disabled information destinations are placeholders only. */}
-              <div className="p-2 border-b border-[var(--border)] min-h-0 max-h-[25%] overflow-y-auto shrink">
+              {/* Project navigation fills the expanded sidebar so the sections are not
+                  squeezed above an empty workspace-navigation placeholder. */}
+              <div className="p-2 border-b border-[var(--border)] min-h-0 overflow-y-auto flex-1">
                 <div className="flex items-center justify-end mb-1.5 px-1">
                   <button onClick={() => setCollapsed(true)} className="lims-btn lims-btn-ghost p-1" title="Collapse sidebar" aria-label="Collapse sidebar">
                     <ChevronLeft className="w-3.5 h-3.5" />
@@ -801,7 +967,7 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
                           data-active={isActive}
                           data-tour={item.id === 'tables' || item.id === 'viewer:samples' ? `nav-${item.id === 'viewer:samples' ? 'mutations' : item.id}` : undefined}
                           aria-current={isActive ? 'page' : undefined}
-                          title={item.label}
+                          title={item.description ? `${item.label} — ${item.description}` : item.label}
                           className="lims-nav mb-0.5 last:mb-0"
                         >
                           <Icon className="w-4 h-4 shrink-0" />
@@ -813,75 +979,32 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
                 ))}
               </div>
 
-              {activeView === 'tables' ? (
-                <>
-                  <div className="p-2.5 border-b border-[var(--border)]">
-                    <div className="flex items-center gap-2 mb-2 px-1">
-                      <div className="lims-label flex-1">Tables <span className="text-[var(--text-faint)] font-normal normal-case tracking-normal">· {tables.length}</span></div>
-                    </div>
-                    <div className="relative">
-                      <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--text-faint)] z-10" />
-                      <input type="text" placeholder="Filter tables..." value={searchQuery}
-                        onChange={(e) => setSearchQuery(e.target.value)} className="lims-input pl-8 pr-7" />
-                      {searchQuery && (
-                        <button onClick={() => setSearchQuery('')} className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--text-faint)] hover:text-[var(--text)]">
-                          <X className="w-3 h-3" />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                  <div className="flex-1 min-h-0 overflow-y-auto p-1">
-                    {filteredTables.map((table) => {
-                      const isActive = activeTable === table.name;
-                      const legacy = isLegacyTable(table.name);
-                      return (
-                        <button key={table.name} onClick={() => setActiveTable(table.name)}
-                          data-active={isActive} className="lims-nav !py-1.5"
-                          title={legacy
-                            ? `${table.name} — ${table.rowCount.toLocaleString()} rows (legacy / superseded table)`
-                            : `${table.name} — ${table.rowCount.toLocaleString()} rows`}>
-                          <Table2 className={clsx('w-3.5 h-3.5 shrink-0', legacy ? 'opacity-30' : 'opacity-60')} />
-                          <span className={clsx('truncate flex-1 lims-id', legacy && 'text-[var(--text-faint)]')}>{table.name}</span>
-                          {legacy && (
-                            <span className="text-[8px] font-semibold uppercase tracking-wide px-1 py-px rounded bg-[var(--border)] text-[var(--text-faint)] shrink-0">legacy</span>
-                          )}
-                          <span className="text-[10px] font-medium tabular-nums shrink-0 text-[var(--text-faint)]">
-                            {table.rowCount > 0 ? formatCount(table.rowCount) : ''}
-                          </span>
-                        </button>
-                      );
-                    })}
-                    {filteredTables.length === 0 && (
-                      <div className="text-center p-4 text-[12px] text-[var(--text-soft)]">
-                        {tables.length === 0 ? 'No tables in database.' : 'No tables match filter.'}
-                      </div>
-                    )}
-                  </div>
-                  <div className="px-3 py-2 border-t border-[var(--border)] text-[10.5px] text-[var(--text-faint)] flex justify-between">
-                    <span className="tabular-nums">{tables.length} tables</span>
-                    <span className="tabular-nums">{totalRows > 0 ? `${formatCount(totalRows)} rows` : ''}</span>
-                  </div>
-                </>
-              ) : (
-                <div className="flex-1 min-h-0 overflow-y-auto p-2.5" aria-label="Workspace navigation">
-                  <div className="sr-only">Choose a workspace above.</div>
-                </div>
-              )}
 
-              {/* Help & Learning — one entry at the bottom of the expanded sidebar.
-                  The consolidated panel links onward to the Guide (dynamic builds),
-                  the guided tour, the changelog, and the issue tracker. */}
-              <div className="mt-auto p-2 border-t border-[var(--border)]">
+
+              {/* Help & Learning — pinned to the bottom of the expanded sidebar,
+                  followed by a direct link to the GitHub issue tracker. */}
+              <div className="mt-auto p-2 border-t border-[var(--border)] shrink-0">
                 <h2 className="lims-label mb-1.5 px-1">Help &amp; Learning</h2>
                 <button onClick={() => setShowHelp(true)} data-tour="help-guide" data-active={showHelp} className="lims-nav" title="Docs, how-do-I Guide, guided tour, changelog, and issue tracker — all in one panel (or press ?)">
                   <BookOpen className="w-4 h-4 shrink-0 text-[var(--accent-600)]" />
                   <span className="flex-1 text-left">Help &amp; Learning</span>
                 </button>
+                <a
+                  href={ISSUES_NEW_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="lims-nav mt-0.5"
+                  title="Report an Issue on GitHub"
+                  aria-label="Report an Issue on GitHub (opens in a new tab)"
+                >
+                  <Bug className="w-4 h-4 shrink-0 text-[var(--accent-600)]" />
+                  <span className="flex-1 text-left">Report an Issue</span>
+                </a>
               </div>
             </>
           ) : (
             <div className="flex flex-col items-center pt-2 gap-1 h-full overflow-y-auto">
-              <Tooltip side="right" content="Expand sidebar">
+              <Tooltip side="right" portal content="Expand sidebar">
                 <button onClick={() => setCollapsed(false)} className="lims-btn lims-btn-ghost p-1.5" aria-label="Expand sidebar">
                   <ChevronRight className="w-4 h-4" />
                 </button>
@@ -890,7 +1013,7 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
                 const Icon = item.icon;
                 const isActive = item.view === activeView;
                 return (
-                  <Tooltip key={item.id} side="right" content={`${item.label}${item.description ? ` — ${item.description}` : ''}`}>
+                  <Tooltip key={item.id} side="right" portal content={`${item.label}${item.description ? ` — ${item.description}` : ''}`}>
                     <button
                       type="button"
                       onClick={() => item.view && setActiveView(item.view)}
@@ -906,8 +1029,11 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
                 );
               })}
               <div className="mt-auto flex flex-col items-center gap-1 pb-2">
-                <Tooltip side="right" content="Help & Learning — docs, guide, tour, changelog, issues (or press ?)">
+                <Tooltip side="right" portal content="Help & Learning — docs, guide, tour, changelog, issues (or press ?)">
                   <button onClick={() => setShowHelp(true)} data-tour="help-guide" className="p-1.5 rounded-md text-[var(--text-faint)] hover:bg-[var(--surface-3)]" aria-label="Help & Learning"><BookOpen className="w-4 h-4" /></button>
+                </Tooltip>
+                <Tooltip side="right" portal content="Report an Issue on GitHub">
+                  <a href={ISSUES_NEW_URL} target="_blank" rel="noopener noreferrer" className="p-1.5 rounded-md text-[var(--text-faint)] hover:bg-[var(--surface-3)]" aria-label="Report an Issue on GitHub"><Bug className="w-4 h-4" /></a>
                 </Tooltip>
               </div>
             </div>
@@ -917,22 +1043,23 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
         <div className="flex-1 min-w-0 p-3 flex flex-col overflow-hidden bg-[var(--surface-2)] relative">
           <div className="flex-1 min-h-0">
             {activeView.startsWith('viewer:') ? (
-              <MutationExplorer key={`${mutationExplorerEpoch}:${dataModeEpoch}`} dataModeEpoch={dataModeEpoch} initialTab={mutationTab} showInternalTabs={false} />
+              <MutationExplorer key={`${mutationExplorerEpoch}:${dataModeEpoch}`} dataModeEpoch={dataModeEpoch} initialTab={mutationTab} showInternalTabs={false} onRequestFullData={DEV_MODE_SWITCH ? requestFullData : undefined} />
             ) : activeView === 'plateDesign' && PlateDesignWorkspace ? <PlateDesignWorkspace key={`plate:${dataModeEpoch}`} />
               : activeView === 'projectOverview' ? <ProjectOverview />
               : activeView === 'projectTeam' ? <ProjectTeam />
               : activeView === 'publishedDatasets' ? <PublishedDatasets />
-              : activeTable ? (
-                <DataTable key={activeTable} tableName={activeTable} />
-              ) : (
-                <div className="flex flex-col items-center justify-center h-full bg-[var(--surface)] rounded-lg border border-[var(--border)] text-[var(--text-soft)] text-sm gap-2" style={{ boxShadow: 'var(--shadow-sm)' }}>
-                  <Database className="w-10 h-10 text-[var(--ink-300)]" />
-                  <p>
-                    {tables.length === 0
-                      ? 'No tables found. Check the database connection.'
-                      : 'Select a table from the sidebar to view data.'}
-                  </p>
-                </div>
+              : (
+                <DatabaseTablesWorkspace
+                  tables={tables}
+                  activeTable={activeTable}
+                  onSelectTable={setActiveTable}
+                  tablesLoading={tablesLoading}
+                  dbConnected={dbConnected}
+                  dataModeEpoch={dataModeEpoch}
+                  profileLabel={IS_STATIC
+                    ? manifestInfo?.profile === 'full' ? 'Full data' : 'Public data'
+                    : dataMode === 'full' ? 'Full data' : 'Public data'}
+                />
               )}
           </div>
         </div>
@@ -1021,33 +1148,11 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
         </div>
       )}
 
-      {showApprove && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/45 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="Unlock full view">
-          <div className="w-full max-w-sm bg-[var(--surface)] rounded-xl border border-[var(--border)] p-4 text-[12px] text-[var(--text)]" style={{ boxShadow: 'var(--shadow-md)' }}>
-            <h2 className="text-[14px] font-semibold text-[var(--text)] mb-1">Unlock full view</h2>
-            <p className="text-[11px] text-[var(--text-soft)] mb-3">Enter an approved username to load the private dataset in this browser session. It is checked against the approved list and never stored.</p>
-            <input
-              type="text"
-              value={approveName}
-              onChange={e => { setApproveName(e.target.value); setApproveError(null); }}
-              onKeyDown={e => { if (e.key === 'Enter') approve(); }}
-              placeholder="Username"
-              aria-label="Full-view username"
-              autoFocus
-              autoComplete="username"
-              className="lims-input w-full mb-2"
-            />
-            {approveError && (
-              <div className="flex items-center gap-1.5 text-xs text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-900/20 px-2 py-1.5 rounded mb-2" role="alert">
-                <AlertCircle className="w-3.5 h-3.5 shrink-0" /><span>{approveError}</span>
-              </div>
-            )}
-            <div className="flex gap-2 justify-end">
-              <button type="button" className="lims-btn lims-btn-ghost" onClick={() => { setShowApprove(false); setApproveName(''); setApproveError(null); }}>Cancel</button>
-              <button type="button" className="lims-btn lims-btn-primary" onClick={approve}>Unlock</button>
-            </div>
-          </div>
-        </div>
+      {devDialogOpen && (
+        <DevAccessDialog
+          onClose={() => setDevDialogOpen(false)}
+          onSessionChanged={() => void revalidateSession({ force: true })}
+        />
       )}
 
       {showHelp && (

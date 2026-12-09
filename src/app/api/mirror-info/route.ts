@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { runQuery, getDbType, getDbConfig } from '@/lib/db';
+import { currentDataProfile } from '@/lib/dataProfile';
 import fs from 'fs';
 import { withRequestProfile } from '../_shared/withProfile';
 
@@ -23,7 +24,7 @@ const CANDIDATE_TABLES = [
 async function tableNames(): Promise<string[]> {
   try {
     if (getDbType() === 'sqlite') {
-      const rows = await runQuery<{ name: string }>("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'");
+      const rows = await runQuery<{ name: string }>("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name");
       return rows.map(row => row.name).filter(Boolean).sort();
     }
     const rows = await runQuery<{ TABLE_NAME: string }>('SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE()');
@@ -52,23 +53,39 @@ export async function GET(request: NextRequest) {
 }
 
 async function produceMirrorInfo() {
-  const cfg = getDbConfig();
+  const profile = currentDataProfile();
   const warnings: string[] = [];
+  let cfg: ReturnType<typeof getDbConfig> | null = null;
+  try {
+    cfg = getDbConfig();
+  } catch {
+    // Public callers get a generic degraded response below; never expose the
+    // path-collision or driver error that caused this.
+  }
+
   const info: MirrorInfo = {
-    driver: getDbType(),
+    driver: (() => {
+      try { return getDbType(); } catch { return 'sqlite' as const; }
+    })(),
     table_counts: {},
     warnings,
   };
-  if (info.driver === 'sqlite') {
-    info.path = cfg.sqlitePath;
+
+  if (cfg && info.driver === 'sqlite') {
+    // Full profile retains the path for ops verification; public never does.
+    if (profile === 'full') info.path = cfg.sqlitePath;
     try {
       const st = fs.statSync(cfg.sqlitePath);
       info.size_bytes = st.size;
       info.mtime = st.mtime.toISOString();
     } catch (e: unknown) {
-      warnings.push('Could not stat sqlite file: ' + (e instanceof Error ? e.message : String(e)));
+      warnings.push(
+        profile === 'full'
+          ? 'Could not stat sqlite file: ' + (e instanceof Error ? e.message : String(e))
+          : 'Could not stat sqlite file',
+      );
     }
-  } else {
+  } else if (cfg && profile === 'full') {
     info.path = `${cfg.mysqlHost}:${cfg.mysqlPort}/${cfg.mysqlDatabase}`;
   }
 

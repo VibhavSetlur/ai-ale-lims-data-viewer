@@ -21,7 +21,7 @@ export const DEPLOYMENT_CHANNELS: Record<DeploymentChannel, {
     label: 'Static',
     branch: 'static',
     url: 'https://modelseed.org/annotation/projects/aiale-dev/',
-    database: 'Full LIMS mirror: data/lims_indexed.db',
+    database: 'Full LIMS mirror: data/full/lims_indexed.db',
     barcodePolicy: 'Barcode tab shown when verAB_barcodes is present',
     audience: 'Static production release',
   },

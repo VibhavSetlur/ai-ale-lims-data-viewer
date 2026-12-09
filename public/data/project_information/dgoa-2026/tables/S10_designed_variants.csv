@@ -1,0 +1,23 @@
+Position 12,Position 33,Position 34,Position 41,Position 42,Position 58,Position 72,Position 75,Position 85,Position 154,Position 178,Position 180,Histidine tag,Variant,Strain
+I,F,D,N,S,D,Q,A,V,V,D,Y,none,DgoA Ec (E. coli DgoA),ACN2666
+I,I,D,N,S,N,H,V,A,F,D,F,none,DgoA* (Ran et al 2007),ACN2586
+I,I,D,N,S,N,H,V,Y,F,D,F,none,DgoA* (A85Y),ACN3138
+I,I,D,N,T,N,H,V,A,F,D,F,none,DgoA* (S42T),ACN3139
+I,I,D,N,T,N,H,V,C,F,D,F,none,"DgoA* (S42T, A85C)",ACN3140
+V,I,D,N,S,N,H,V,A,F,D,F,none,DgoA* (I12V),ACN3141
+I,I,D,N,S,N,H,V,C,F,D,F,none,DgoA* (A85C),ACN3114
+I,I,D,N,S,N,H,V,A,F,K,F,none,DgoA* (D178K),ACN3142
+I,I,D,K,T,N,H,V,Y,F,D,F,none,"DgoA* (N41K, S42T, A85Y)",ACN3143
+I,I,D,N,T,N,H,V,Y,F,D,F,none,"DgoA* (S42T, A85Y)",ACN3144
+I,I,D,N,S,N,H,V,A,F,W,F,none,DgoA* (D178W),ACN3145
+I,I,R,N,S,N,H,V,A,F,D,F,none,DgoA* (D34R),ACN3146
+I,I,D,N,S,N,H,V,A,F,D,F,N terminal,DgoA* (N-His),ACN3147
+I,I,D,N,S,N,H,V,A,F,D,F,C terminal,DgoA* (C-His),ACN3148
+I,I,D,N,S,N,H,V,C,F,D,F,C terminal,"DgoA* (A85C, C-His)",ACN3149
+I,I,D,N,S,N,H,V,C,F,D,F,N terminal,"DgoA* (N-His, A85C)",ACN3150
+I,I,D,N,T,N,H,V,Y,F,D,F,N terminal,"DgoA* (N-His, S42T A85Y)",ACN3162
+I,I,D,N,T,N,H,V,A,F,D,F,C terminal,"DgoA* (S42T, C-His)",ACN3163
+I,I,D,N,T,N,H,V,C,F,D,F,C terminal,"DgoA* (S42T, A85C, C-His)",ACN3164
+I,I,D,N,T,N,H,V,A,F,D,F,N terminal,"DgoA* (N-His, S42T)",ACN3165
+I,I,D,N,T,N,H,V,C,F,D,F,N terminal,"DgoA* (N-His, S42T, A85C)",ACN3166
+I,I,D,N,T,N,H,V,Y,F,D,F,C terminal,"DgoA* (S42T, A85Y, C-His)",ACN3167

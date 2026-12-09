@@ -1,7 +1,8 @@
-# KIND app deployment package — AI-ALE LIMS Data Viewer
+# KIND app package — AI-ALE LIMS Data Viewer
 
-Deployment artifacts for running the viewer's static export (`out/`) as a
-KIND\*AI app on the KBase hub (`https://hub.berdl.kbase.us`):
+Optional deployment artifacts for running the viewer's static export (`out/`)
+as an authenticated in-pod companion on the KBase hub
+(`https://hub.berdl.kbase.us`):
 
 - `aiale-viewer.json` — KIND app plugin manifest (shape per
   `kbaseincubator/kb2-kind-singleuser` README §6 / `plugins/diaspora.json`).
@@ -12,28 +13,62 @@ KIND\*AI app on the KBase hub (`https://hub.berdl.kbase.us`):
   the HTTPVFS database under `out/db/`.
 - `README.md` — this file.
 
-Nothing here is a runtime dependency of the viewer itself: the app serves the
-built `out/`, and the viewer only treats the KIND origin specially for
-client-side identity detection (`src/lib/kbaseAuth.ts`). The frozen `deploy/`,
-`ops/`, `scripts/`, and manifest surfaces are untouched.
+This package is not the public portal path. The dynamic, anonymous-capable
+Gen2 portal is documented in [`docs/gen2-portal.md`](../docs/gen2-portal.md)
+and [`deploy/gen2/README.md`](../deploy/gen2/README.md). Nothing in this
+package is a runtime dependency of the viewer or the dynamic image: KIND serves
+the already-built static `out/` directory. The root `Dockerfile` is for the
+Gen2 dynamic server, not this static package.
 
-## 1. Build the static export
+## 1. Access and static-data boundary
 
-Use the existing release flow (reference only — never run a deploy step from
-this package):
+KIND is an **authenticated in-pod companion**. The hub proxy admits the
+server's own user/admin/service; it does not make an anonymous public portal.
+The static server itself does not perform per-request KBase user
+authorization, and every byte in `out/` is retrievable by anyone who can reach
+that static app.
+
+Static builds are public-only by construction:
+
+- they do not call `/api/auth/session` or any other viewer server API;
+- the browser does not read KBase cookies or call auth2 for the viewer's
+  identity;
+- there is no server-side approved-list decision, manual username approval, or
+  browser `localStorage` switch into a protected full mode;
+- the selected release profile is fixed at build time. A `full`-profile static
+  bundle is a fixed data publication, **not** per-user authorization; anyone
+  who can fetch that bundle can retrieve its full data.
+
+The public/full authorization boundary belongs to the dynamic Gen2 server.
+Do not use a KIND static bundle to simulate or replace it. For a public
+companion, build `--profile trimmed`; a `full` static target requires its own
+explicit data-redistribution approval and must not be described as a protected
+full view.
+
+The old client-side KBase badge/approved-list and CORS description is
+historical and is not a security model. The legacy `src/lib/kbaseAuth.ts`
+helper is not the Gen2 server auth path; current server authorization lives
+under `src/lib/server/` and is documented in
+[`docs/gen2-portal.md`](../docs/gen2-portal.md).
+
+## 2. Build the static export
+
+Use the existing release flow (reference only — never run a deploy or
+registration step from this package):
 
 ```bash
-# from the repo root, on the static release source branch
-ops/static-release.sh --profile full --target kind --root-path '/user/<you>/proxy/<port>'
+# Run from a static/static-dev checkout, not this dynamic branch.
+ops/static-release.sh --profile trimmed --target kind \
+  --root-path '/user/<you>/proxy/<port>'
 ```
 
 `--target kind --root-path <prefix>` bakes the hub proxy prefix as the export
 base path so asset URLs line up with what the proxy forwards. The exact prefix
-is the `{proxy_path}` KIND assigns at launch (`/user/<you>/proxy/<port>/`,
-ports 8800–8899; `singleton: true` keeps it stable per server) — see
-`docs/README.md` §5 and §8. Use `--profile trimmed` for the public dataset.
-`ops/static-release.sh` only prepares and validates `out/`; it does not
-deploy.
+is the `{proxy_path}` KIND assigns at launch
+(`/user/<you>/proxy/<port>/`, ports 8800–8899; `singleton: true` keeps it
+stable per server) — see `docs/README.md` §5 and §8.
+The static lineage's `ops/static-release.sh` prepares and validates `out/`; it does not register or
+deploy a KIND app.
 
 Local smoke test of the server (no KIND needed):
 
@@ -46,13 +81,17 @@ curl -sI http://127.0.0.1:8899/user/test/proxy/8899/missing.js  # 404
 curl -sI http://127.0.0.1:8899/user/test/proxy/8899/some/view   # 200 index.html (SPA fallback)
 ```
 
-## 2. Register the app on the hub (PR is opened by the repository owner)
+## 3. Register the optional app on the hub
+
+The PR is opened by the repository owner; this package never pushes or opens
+PRs itself:
 
 1. Fork/branch `kbaseincubator/kb2-kind-singleuser`.
-2. Add `kind/aiale-viewer.json` from this repo as `plugins/aiale-viewer.json`
-   (the checkout's `plugins/` directory is the default app set — README §6).
-3. Open the PR. **This package never pushes or opens PRs itself; the PR is
-   the repository owner's action.**
+2. Add `kind/aiale-viewer.json` from this repo as
+   `plugins/aiale-viewer.json` (the checkout's `plugins/` directory is the
+   default app set — README §6).
+3. Open the PR. **This is a human action and is separate from the Gen2
+   ingress/gallery change.**
 4. After merge, on the hub run `kind install aiale-viewer` to register the
    overlay copy, then launch the app from the KIND workbench.
 
@@ -62,25 +101,6 @@ The app is then served at:
 https://hub.berdl.kbase.us/user/<you>/proxy/<port>/
 ```
 
-## 3. Identity and gating behavior — and its limits
-
-- The hub proxy forwards all headers and cookies to the proxied port, and
-  everything on the server runs as the logged-in user (ADR-0010). KIND itself
-  does no per-request authentication.
-- The viewer detects identity **client-side**: on mount it calls
-  `https://kbase.us/services/auth/api/V2/me` with `credentials: 'include'`
-  (`src/lib/kbaseAuth.ts`). The `.kbase.us` session cookie rides along; CORS
-  for the hub origin with credentials was verified live on 2026-11-30
-  (`access-control-allow-origin: https://hub.berdl.kbase.us`,
-  `access-control-allow-credentials: true`).
-- Fail-closed: any error, non-200, or a missing `user` field → `null` → the
-  header shows "Public view". A signed-in user on the approved list
-  (`src/config/approvedUsers.json`, case-insensitive) sees "full view".
-  On non-KBase origins (local dev) the cross-origin call fails → public view,
-  no breakage. The call intentionally also runs in the static (KIND) build —
-  it targets kbase.us, not the viewer's own API.
-- **Limitation:** this gating is a client-side view affordance, not a security
-  boundary — it can be bypassed with devtools, and per ADR-0010 the app acts
-  as the user with their token. Real full-vs-public data scoping requires
-  server-side enforcement (ADR-0024, central services). The restricted
-  dataset split itself lands in a later increment.
+KIND registration is optional and is not a prerequisite for the Gen2 public
+portal. The public portal's gallery entry must point to
+`https://gen2.kbase.us/portals/<slug>/`, not this in-pod URL.

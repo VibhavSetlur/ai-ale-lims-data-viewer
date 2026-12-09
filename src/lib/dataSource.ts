@@ -6,10 +6,15 @@
  *
  * STATIC mode (NEXT_PUBLIC_STATIC === '1', the modelseed.org/annotation build):
  *   there is no Node server, so /api/* does not exist. We instead serve the
- *   pre-baked artifacts under <basePath>/data/ that `scripts/prebake.mjs` wrote.
- *   We map the known curated-view API URLs to baked file keys and fetch those.
- *   Endpoints that need live SQL (raw data browser, distinct, export) are not
- *   available in static mode; callers gate on `IS_STATIC` before using them.
+ *   pre-baked artifacts under <basePath>/data/ (public/trimmed snapshot) or
+ *   <basePath>/data-full/ (full snapshot, same shape) that `scripts/prebake.mjs`
+ *   wrote. We map the known curated-view API URLs to baked file keys and fetch
+ *   those. Endpoints that need live SQL (raw data browser, distinct, export) are
+ *   not available in static mode; callers gate on `IS_STATIC` before using them.
+ *
+ * In static mode there are TWO baked snapshots and the page defaults to the
+ * trimmed one; a five-click gesture on the header badge flips
+ * `staticDataMode` (see dataMode.ts) and every fetch below follows it.
  *
  * RAM: static mode loads ONE artifact at a time (the active experiment), so the
  * browser never holds more than a single experiment's decoded JSON.
@@ -20,20 +25,32 @@ export const IS_STATIC = process.env.NEXT_PUBLIC_STATIC === '1';
 // under modelseed.org/annotation/projects/aiale/ (set at build time).
 export const BASE_PATH = process.env.NEXT_PUBLIC_BASE_PATH || '';
 
-const DATA_DIR = `${BASE_PATH}/data`;
+// In static builds the mode is owned by dataMode.ts (which imports this module);
+// it pushes the current mode here so the snapshot fetchers stay in sync without
+// a circular import. Default is the public/trimmed snapshot.
+export type StaticDataMode = 'trim' | 'full';
+let staticDataMode: StaticDataMode = 'trim';
+const manifestPromises = new Map<StaticDataMode, Promise<Manifest>>();
+export function setStaticDataMode(mode: StaticDataMode): void { staticDataMode = mode; }
+export function getStaticDataMode(): StaticDataMode { return staticDataMode; }
+const dataDir = () => `${BASE_PATH}/${staticDataMode === 'full' ? 'data-full' : 'data'}`;
+export const staticDataModeDir = (mode: StaticDataMode) => `${BASE_PATH}/${mode === 'full' ? 'data-full' : 'data'}`;
 
 type ManifestEntry = { file: string; gz: string; bytes: number; gzBytes: number; hash: string };
 type Manifest = { generatedAt: string; source: string; profile?: string; target?: string; basePath?: string; snapshot: { path?: string; sha256?: string; bytes?: number; at?: string; tableCounts?: Record<string, number> }; files: Record<string, ManifestEntry> };
 
-let manifestPromise: Promise<Manifest> | null = null;
 function loadManifest(): Promise<Manifest> {
-  if (!manifestPromise) {
-    manifestPromise = fetch(`${DATA_DIR}/manifest.json`, { cache: 'no-cache' }).then(r => {
+  const mode = staticDataMode;
+  let promise = manifestPromises.get(mode);
+  if (!promise) {
+    const dir = dataDir();
+    promise = fetch(`${dir}/manifest.json`, { cache: 'no-cache' }).then(r => {
       if (!r.ok) throw new Error(`manifest.json -> HTTP ${r.status}`);
       return r.json();
     });
+    manifestPromises.set(mode, promise);
   }
-  return manifestPromise;
+  return promise;
 }
 
 // Map a live API URL (the strings the components already use) to a baked key.
@@ -73,7 +90,7 @@ async function fetchBakedArtifact(entry: ManifestEntry): Promise<Response> {
   // already serve the .json with Content-Encoding.
   if (entry.gz && typeof DecompressionStream !== 'undefined') {
     try {
-      const gzResponse = await fetch(`${DATA_DIR}/${entry.gz}${version}`);
+      const gzResponse = await fetch(`${dataDir()}/${entry.gz}${version}`);
       if (gzResponse.ok) {
         const bytes = await gzResponse.arrayBuffer();
         const text = await new Response(
@@ -85,7 +102,7 @@ async function fetchBakedArtifact(entry: ManifestEntry): Promise<Response> {
       // fall through to the plain artifact
     }
   }
-  return fetch(`${DATA_DIR}/${entry.file}${version}`);
+  return fetch(`${dataDir()}/${entry.file}${version}`);
 }
 
 /**

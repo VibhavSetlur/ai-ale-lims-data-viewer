@@ -5,23 +5,31 @@ import type { NextConfig } from "next";
 //   STATIC build:            STATIC_EXPORT=1 -> output a static site under `out/`
 //                            for the modelseed.org/annotation/projects/<name> webroot.
 //
-// The static build is produced by `npm run build:static`, which sets STATIC_EXPORT=1
-// and NEXT_PUBLIC_STATIC=1 and temporarily removes the api/ routes (route handlers
-// can't be statically exported). basePath/assetPrefix come from NEXT_PUBLIC_BASE_PATH
-// so the bundle works when served from a subpath.
+// Both modes compile the same base path. The dynamic Gen2 portal uses
+// NEXT_PUBLIC_BASE_PATH=/portals/<slug>; changing that slug requires a rebuild.
+// Static-only image/trailing-slash behavior remains limited to STATIC_EXPORT=1.
 const isStatic = process.env.STATIC_EXPORT === "1";
 const basePath = process.env.NEXT_PUBLIC_BASE_PATH || "";
+// Keep the default .next behavior for dev/build. Ops deploys set a separate
+// per-port dist dir so a production build/start cannot clobber a running dev
+// server's .next output.
+const distDir = process.env.NEXT_DIST_DIR || ".next";
+
+const pathConfig: NextConfig = {
+  distDir,
+  basePath: basePath || undefined,
+  assetPrefix: basePath || undefined,
+};
 
 const nextConfig: NextConfig = isStatic
   ? {
+      ...pathConfig,
       output: "export",
-      basePath: basePath || undefined,
-      assetPrefix: basePath || undefined,
       images: { unoptimized: true },
       trailingSlash: true,
     }
   : {
-      /* server mode: defaults */
+      ...pathConfig,
     };
 
 export default nextConfig;

@@ -1,0 +1,19 @@
+DgoA variant,Position 33,Position 58,Position 72,Position 75,Position 85,Position 154,Position 180,Growth phenotype of A. baylyi strain,Strain name
+DgoA Ec (native E. coli enzyme),F,D,Q,A,V,V,Y,Auxotroph,ACN2666
+DgoA* (variant with 7 changes),I,N,H,V,A,F,F,Prototroph,ACN2995
+DgoA (F33I),I,D,Q,A,V,V,Y,Auxotroph,ACN2897
+DgoA (D58N),F,N,Q,A,V,V,Y,Auxotroph,ACN2895
+DgoA (Q72H),F,D,H,A,V,V,Y,Auxotroph,ACN2898
+DgoA (A75V),F,D,Q,V,V,V,Y,Auxotroph,ACN2893
+DgoA (V85A),F,D,Q,A,A,V,Y,Auxotroph,ACN2920
+DgoA (V154F),F,D,Q,A,V,F,Y,Auxotroph,ACN2896
+DgoA (Y180F),F,D,Q,A,V,V,F,Auxotroph,ACN2894
+"DgoA (V85A, V154F)",F,D,Q,A,A,F,Y,Prototroph,ACN2899
+"DgoA (V85A, V154F, Y180F)",F,D,Q,A,A,F,F,Prototroph,ACN2900
+"DgoA (D58N, V85A, V154F, Y180F)",F,N,Q,A,A,F,F,Prototroph,ACN2901
+"DgoA (F33I, D58N, V85A, V154F, Y180F)",I,N,Q,A,A,F,F,Prototroph,ACN2902
+"DgoA (F33I, D58N, A75V, V85A, V154F, Y180F)",I,N,Q,V,A,F,F,Prototroph,ACN2994
+"DgoA (F33I, D58N, Q72H, A75V, V154F, Y180F)",I,N,H,V,V,F,F,Prototroph,ACN2996
+"DgoA (F33I, D58N, Q72H, A75V, V85A, Y180F)",I,N,H,V,A,V,F,Auxotroph,ACN3003
+"DgoA (F33I, D58N, Q72H, A75V, Y180F)",I,N,H,V,V,V,F,Auxotroph,ACN2997
+"DgoA (F33I, V85A, V154F)",I,D,Q,A,A,F,Y,Prototroph,ACN3014

@@ -1,0 +1,42 @@
+# Optional local simulation only. No env_file, secrets, dev token, or internal
+# build/ops token is defined here. Paths are relative to this file.
+services:
+  portal:
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_BASE_PATH: /portals/aiale-dev
+        NEXT_PUBLIC_VIEWER_VERSION: 1.15.0
+        NEXT_PUBLIC_GIT_COMMIT: local
+        NEXT_PUBLIC_DEPLOYMENT_CHANNEL: server
+        NEXT_PUBLIC_DEPLOYMENT_BRANCH: ui-reorg
+    image: aiale-gen2-local:aiale-dev
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      SQLITE_PATH: /data/full/lims_indexed.db
+      SQLITE_PATH_PUBLIC: /data/public/lims_TFMN1_indexed.db
+      VIEWER_PAYLOAD_DISK: "0"
+      AIALE_WARMUP: "0"
+      # Public-production-like defaults: no AIALE_INTERNAL_FULL_TOKEN,
+      # AIALE_DEV_ACCESS_ENABLED, or AIALE_DEV_ACCESS_TOKEN.
+    volumes:
+      - type: bind
+        source: ${AIALE_FULL_DATA_DIR:-../../data}
+        target: /data/full
+        read_only: true
+      - type: bind
+        source: ${AIALE_PUBLIC_DATA_DIR:-../../data}
+        target: /data/public
+        read_only: true
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/portals/aiale-dev/api/health?profile=public').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s

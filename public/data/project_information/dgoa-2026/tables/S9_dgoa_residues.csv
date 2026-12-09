@@ -1,0 +1,19 @@
+DgoA variant,Position 33,Position 85,Position 154
+DgoA Ec (native E. coli enzyme),F,V,V
+DgoA (F33Y),Y,V,V
+DgoA (F33S),S,V,V
+DgoA (F33G),G,V,V
+DgoA (F33D),D,V,V
+DgoA (F33E),E,V,V
+DgoA (V85Q),F,Q,V
+DgoA (V85Y),F,Y,V
+DgoA (V85H),F,H,V
+DgoA (V85F),F,F,V
+DgoA (V154L),F,V,L
+DgoA (V154Y),F,V,Y
+DgoA (V154M),F,V,M
+DgoA (V154*),F,V,*
+"DgoA (F33V, V85I, V154Y)",V,I,Y
+"DgoA (F33V, V85K, V154K)",V,K,K
+"DgoA (F33P, V85L, V154E)",P,L,E
+"DgoA (F33L, V85Y, V154P)",L,Y,P

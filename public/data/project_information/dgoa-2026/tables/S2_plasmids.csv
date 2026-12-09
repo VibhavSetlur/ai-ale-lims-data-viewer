@@ -1,0 +1,64 @@
+Plasmid,Relevant Characteristics,Source
+pRMJ1,Source of sacB-WK,14
+pUC18,ApR; cloning vectors,15
+pUC19,,
+pUI1637,ApRKmR; source of WK cassette,16
+pUI1638,ApRSpRSmR; source of WS cassette,
+pMiniT,ApR; cloning vector,NEB
+pET15b,ApR; T7-based heterologous protein production in Escherichia coli,Novagen
+pET28b,,
+pBAC1414,ApR; synthetic bridging fragment (SBF) for chromosomal insertion Site 2. See Figure S3.,4
+pBAC1726,"ApR; DaroG; Assemblyd of 3 PCR products: 1) ADP1 template with oMTV960 & oMTV961, 2) ADP1 template with oMTV962 & oMTV963, and 3) pUC18 template with oMTV972 & oMTV973",This study
+pBAC1727,"ApR; DaroF; NEBuilder assembly of 3 PCR products: 1) ADP1 template with oMTV964 & oMTV965, 2) ADP1 template with oMTV966 & oMTV967, and 3 pUC18 template with oMTV972 & oMTV97",This study
+pBAC1729,ApRKmR; DaroG::sacB-WK; sacB-WK cassette (pRMJ1/BamHI) ligated to pBAC1726 also digested with BamHI,This study
+pBAC1738,ApR; Synthesized DNA carrying ACIAD_RS07700 and foreign genes cloned into pMiniT,This study
+pBAC1741,ApRSmRSpR; DaroF::sacB-WS; sacB-WS cassette (pBAC17134/ BamHI) ligated to pBAC1727/BamHI,This study
+pBAC1824,ApR; replace the Trc promoter with the T5 promoter Site directed mutagenesis of pBAC1738 with oSRB210 & oSRB211,This study
+pBAC1833,Ap; dgoA52586 under transcriptional control of the T5 promoter) Synthesized DNA cloned into pMiniT,This study
+pBAC1837,"ApRKmR; dgoA52586-WK; Encodes DgoA* = DgoA Ec(F33I, D58N, Q72H, A75V, V85A, V154F, Y180F). Assemblyd of 2 PCR products: 1) pBAC1833 template with oMTV1189 & oMTV1190 and 2) pBAC1399 12 template with oMTV1187 & oMTV1188",This study
+pBAC1849,"ApRKmR; dgoA52666-WK; Encodes DgoA Ec. Assemblyd of 3 PCR products: 1) E. coli DH5a template DNA with oCDM9 & oCDM10), 2) pBAC1399 12 template with oCDM11 & oCDM12, and 3) pBAC1824 template with oCDM7 & oCDM8. Targets dgoA allele for chromosomal insertion at Site 2 by allelic replacement (Figure S3)",This study
+pBAC1908,ApRKmR; dgoA52920-WK; Encodes DgoA(V85A). Site-directed mutagenesis of pBAC1849 using oCDM50 & oCDM51 followed by assemblyd,This study
+pBAC1909,ApRKmR; dgoA52893-WK; Encodes DgoA(A75V). Site-directed mutagenesis of pBAC1849 using oCDM52 & oCDM53 followed by assemblyd,This study
+pBAC1910,ApRKmR; dgoA52894-WK; Encodes DgoA(Y180F). Site-directed mutagenesis of pBAC1849 using oCDM56 & oCDM57 followed by in vivo assembly,This study
+pBAC1911,ApRKmR; dgoA52895-WK; Encodes DgoA(D58N). Site-directed mutagenesis of pBAC1849 using oCDM58 & oCDM59 followed by assemblyd,This study
+pBAC1921,ApRKmR; dgoA52896-WK; Encodes DgoA(V154F). Site-directed mutagenesis of pBAC1849 using oCDM54 & oCDM55 followed by by assemblyd,This study
+pBAC1922,ApRKmR; dgoA52897-WK; Encodes DgoA(F33I). Site-directed mutagenesis of pBAC1849 using oCDM60 & oCDM61 followed by by assemblyd,This study
+pBAC1923,ApRKmR; dgoA52898-WK; Encodes DgoA(Q72H). Site-directed mutagenesis of pBAC1849 using oCDM82 & oCDM83 followed by assemblyd,This study
+pBAC1924,"ApRKmR; dgoA52666-WK; Differs from pBAC1849 by having larger upstream and downstream regions of sequence identity to the ADP1 chromosome. Assemblyd of two PCR products: 1) pBAC1849 template with oCDM91 & oCDM92, and 2) pBAC180712 with oCDM90 & oCDM93)",This study
+pBAC1925,"ApRKmR; dgoA52899-WK; Encodes DgoA(V85A, V154F). Site-directed mutagenesis of pBAC1908 using oCDM54 & oCDM55 followed by assemblyd",This study
+pBAC1930,"ApRKmR; dgoA52900-WK; Encodes DgoA(V85A, V154F, Y180F). Site-directed mutagenesis of pBAC1925 using oCDM56 & oCDM57 followed by assemblyd",This study
+pBAC1931,"ApRKmR; dgoA52901-WK; Encodes DgoA(D58N, V85A, V154F, Y180F). Site-directed mutagenesis of pBAC1930 using oCDM58 & oCDM59 followed by assemblyd",This study
+pBAC1934,"ApRKmR; dgoA52902-WK; Encodes DgoA(F33I, D58N, V85A, V154F, Y180F). Site-directed mutagenesis of pBAC1931 using oCDM60 & oCDM61 followed by assemblyd",This study
+pBAC1957,"ApRKmR; dgoA52994-WK; Encodes DgoA(F33I, D58N, A75V, V85A, 154F, Y180F). Site directed mutagenesis of pBAC1934 using oCDM52 & oCDM53 followed by assemblyd",This study
+pBAC1958,"ApRKmR; dgoA-WK; Encodes DgoA(F33I, D58N, Q72H, V85A, V154F, Y180F). Site directed mutagenesis of pBAC1934 using oCDM82 & oCDM83 followed by assemblyd",This study
+pBAC1959,ApRKmR; dgoA52995-WK; Endodes DgoA*. Site-directed mutagenesis of pBAC1958 using oCDM52 & oCDM53 followed by assemblyd; is not codon optimized for A. baylyi.,This study
+pBAC1961,"ApRKmR; dgoA52996-WK; Encodes DgoA(F33I, D58N, Q72H, A75V, V154F, Y180F). Site-directed mutagenesis of pBAC1837 using oCDM94 & oCDM122 followed by in vivo assembly",This study
+pBAC1962,"ApRKmR; dgoA53003-WK; Encodes DgoA(F33I, D58N, Q72H, A75V, V85A, Y180F). Site-directed mutagenesis of pBAC1837 using oCDM95 & oCDM123 followed by assemblyd",This study
+pBAC1964,"ApRKmR; dgoA52997-WK; Encodes DgoA(F33I, D58N, Q72H, A75V, Y180F). Site-directed mutagenesis of pBAC1962 using oCDM94 & oCDM122 followed by assemblyd",This study
+pBAC1966,"ApRKmR; dgoA52995-WK; Encodes DgoA* (using non-codon optimized DNA). Assemblyd of 2 PCR products: 1) pUC18 template using oCDM137 & oCDM140, 2) pBAC1959 template using oCDM138 & oCDM139",This study
+pBAC1969,"ApRKmR; dgoA53014-WK; Encodes DgoA(F33I, V85A, V154F). Site-directed mutagenesis of pBAC1925 using oCDM60 & oCDM61 followed by assemblyd",This study
+pBAC2005,"ApRKmR; dgoA53138-WK; Encodes DgoA(F33I, D58N, Q72H, A75V, V85Y, V154F, Y180F). Site-directed mutagenesis of pBAC1837 using oCDM94 & oCDM147 followed by assemblyd",This study
+pBAC2088,"ApRKmR; dgoA53114-WK; Encodes DgoA(F33I, D58N, Q72H, A75V, V85C, V154F, Y180F). Site- directed mutagenesis of pBAC1837 using oCDM94 & oCDM355 followed by assemblyd",This study
+pBAC2104,"ApRKmR; dgoA53139-WK; Encodes DgoA(F33I, S42T, D58N, Q72H, A75V, V85A, V154F, Y180F). Site-directed mutagenesis of pBAC1837 using oCDM366 & oCDM367 followed by assemblyd",This study
+pBAC2106,"ApRKmR; dgoA53141-WK; Encodes DgoA(I12V, F33I, D58N, Q72H, A75V, V85A, V154F, Y180F). Site-directed mutagenesis of pBAC1837 using oCDM376 & oCDM377 followed by in vivo assembly",This study
+pBAC2107,"ApRKmR; dgoA53142-WK; Encodes DgoA(F33I, D58N, Q72H, A75V, V85A, V154F, D178K, Y180F). Site-directed mutagenesis of pBAC1837 using oCDM368 & oCDM370 followed by assemblyd",This study
+pBAC2108,"ApRKmR; dgoA53143-WK; Encodes DgoA(F33I, N41K, S42T, D58N, Q72H, A75V, V85Y, V154F, Y180F). Site-directed mutagenesis of pBAC2005 using oCDM366 & oCDM367 followed by assemblyd. An unintended mutation arose that generated N41K (codon AAC to AAA)",This study
+pBAC2111,"ApRKmR; dgoA53144-WK; Encodes DgoA(F33I, S42T, D58N, Q72H, A75V, V85Y, V154F, Y180F). Site-directed mutagenesis of pBAC2005 using oCDM366 & oCDM367 followed by assemblyd",This study
+pBAC2112,"ApRKmR; dgoA53145-WK; Encodes DgoA(F33I, D58N, Q72H, A75V, V85A, V154F, D178W, V154F). Site-directed mutagenesis of pBAC1837 using oCDM368 & oCDM369 followed by assemblyd F33I, D58N, Q72H, A75V, V85A, V154F, D178W and V154F",This study
+pBAC2113,"ApRKmR; dgoA53146-WK; Encodes DgoA(F33I, D34R, D58N, Q72H, A75V, V85A, V154F, Y180F). Site-directed mutagenesis of pBAC1837 using oCDM371 & oCDM372 followed by assemblyd",This study
+pBAC2114,"ApRKmR; dgoA53147-WK; Encodes DgoA(N-His tag, F33I, D58N, Q72H, A75V, V85A, V154F, Y180F). Site-directed mutagenesis of pBAC1837 using oCDM380 & oCDM381 followed by assemblyd",This study
+pBAC2115,"ApRKmR; dgoA53148-WK; Encodes DgoA(F33I, D58N, Q72H, A75V, V85A, V154F, Y180F, C-His tag). Site-directed mutagenesis of pBAC1837 using oCDM378 & oCDM379 followed by assemblyd",This study
+pBAC2116,"ApRKmR; dgoA53149-WK; Encodes DgoA(F33I, D58N, Q72H, A75V, V85C, V154F, Y180F, C-His tag). Site-directed mutagenesis of pBAC2088 using oCDM378 & oCDM379 followed by assemblyd",This study
+pBAC2117,"ApRKmR; dgoA53150-WK; Encodes DgoA(N-His tag, F33I, D58N, Q72H, A75V, V85C, V154F, Y180F). Site-directed mutagenesis of pBAC2088 with oCDM380 & oCDM381 followed by assemblyd",This study
+pBAC2123,"ApRKmR; dgoA53140-WK; Encodes DgoA(F33I, S42T, D58N, Q72H, A75V, V85C, V154F, Y180F). Site-directed mutagenesis of pBAC2088 using oCDM366 & oCDM367 followed by assemblyd",This study
+pBAC2134,"ApRKmR; dgoA53162-WK; Encodes DgoA(N-His tag F33I, S42T, D58N, Q72H, A75V, V85Y, V154F, V180F). Site-directed mutagenesis of pBAC2111 using oCDM380 & oCDM381 followed by assemblyd",This study
+pBAC2135,"ApRKmR; dgoA53163-WK; Encodes DgoA(F33I, S42T, D58N, Q72H, A75V, V85A, V154F, Y180F, C-His tag). Site-directed mutagenesis of pBAC2104 using oCDM378 & followed by assemblyd",This study
+pBAC2136,"ApRKmR; dgoA53164-WK; Encodes DgoA(F33I, S42T, D58N, Q72H, A75V, V85C, V154F, Y180F, C-His tag). Site-directed mutagenesis of pBAC2123 using oCDM378 & oCDM379 followed by assemblyd",This study
+pBAC2137,"ApRKmR; dgoA53165-WK; Encodes DgoA(N-His tag, F33I, S42T, D58N, Q72H, A75V, V85A, V154F, Y180F). Site-directed mutagenesis of pBAC2104 using oCDM380 & oCDM381 followed by assemblyd",This study
+pBAC2138,"ApRKmR; dgoA53166-WK; Encodes DgoA(N-His tag, F33I, S42T, D58N, Q72H, A75V, V85C, V154F, Y180F). Site-directed mutagenesis of pBAC2123 using oCDM380 & oCDM381 followed by assemblyd",This study
+pBAC2139,"ApRKmR; dgoA53167-WK; Encodes DgoA(F33I, S42T, D58N, Q72H, A75V, V85Y, V154F, Y180F, C-His tag). Site-directed mutagenesis of pBAC2111 using oCDM378 & oCDM379 followed by assemblyd",This study
+pBAC2149,"KmR; pET28-based production of DgoA*(A85C). Assemblyd of 2 PCR products: 1) pBAC2088 template using oCDM418 & oCDM419, and 2) pET-28b template using oCDM417 & oCDM420",This study
+pBAC2150,"KmR; pET28-based production of DgoA*. Assemblyd of 2 PCR products: 1) pBAC1837 template using oCDM418 & oCDM419, and 2) pET-28b template using oCDM417 & oCDM420",This study
+pBAC2151,"KmR; pET28-based production of of DgoA*(A85C, N-His tag). Assemblyd after PCR amplification of pBAC2149 using oCDM420 & oCDM421.",This study
+pEUK150,ApR; pET15-based production of 3-dehydroquinate dehydratase (AroD) from E. coli MG1655. The amplicon was produced from MG1655 gDNA using oEUK313 and oEUK314 and assembled to pET15b at NdeI and BamHI sites using Gibson assembly,This study
+pEUK151,ApR; pET15-based production of 3-dehydroquinate synthase (AroB) from E. coli MG1655. The amplicon was produced from MG1655 gDNA using oEUK311 and oEUK312 and assembled to pET15b at NdeI and BamHI sites using Gibson assembly,This study

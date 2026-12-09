@@ -1,13 +1,48 @@
 node_modules
+**/node_modules
 .next
-out
+**/.next
 .git
+
+# Runtime data and generated artifacts: the image contains no SQLite profile.
 data
+out
+**/out
+.local
+**/.local
+public/db
 *.db
 *.db-shm
 *.db-wal
+*.db-journal
 *.sqlite
 *.sqlite3
-*.md
+*.sqlite-shm
+*.sqlite-wal
+*.sqlite-journal
+*.sqlite3-shm
+*.sqlite3-wal
+*.sqlite3-journal
+**/*.db
+**/*.db-shm
+**/*.db-wal
+**/*.db-journal
+**/*.sqlite
+**/*.sqlite3
+**/*.sqlite-shm
+**/*.sqlite-wal
+**/*.sqlite-journal
+**/*.sqlite3-shm
+**/*.sqlite3-wal
+**/*.sqlite3-journal
+
+# Logs and local environment/secrets.
+logs
+**/logs
+*.log
+**/*.log
 .env*
-!.env.example
+**/.env*
+
+# The verified trimmed public/data artifact is intentionally retained, along
+# with runtime public assets (including public/help/*.md).

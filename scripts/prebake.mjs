@@ -27,9 +27,10 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 
 const BASE = process.env.BASE || 'http://localhost:3457';
+const INTERNAL_TOKEN = process.env.AIALE_INTERNAL_FULL_TOKEN || '';
 const OUT = path.resolve(process.cwd(), process.env.OUT || 'public/data');
 const DBDIR = path.resolve(process.cwd(), process.env.DBDIR || 'public/db');
-const SOURCE_DB = path.resolve(process.cwd(), process.env.SRC || 'data/lims_indexed.db');
+const SOURCE_DB = path.resolve(process.cwd(), process.env.SRC || 'data/full/lims_indexed.db');
 const PROFILE = process.env.PROFILE || 'unspecified';
 const TARGET = process.env.TARGET || 'unspecified';
 const ROOT_PATH = process.env.ROOT_PATH || '';
@@ -71,11 +72,23 @@ const selectedTargets = requestedTargets.length > 0
   ? requestedTargets.map(key => targetByKey.get(key))
   : curatedTargets;
 
+function fullProfileUrl(endpoint) {
+  return `${endpoint}${endpoint.includes('?') ? '&' : '?'}profile=full`;
+}
+
 async function fetchJson(url) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   try {
-    const res = await fetch(BASE + url, { headers: { accept: 'application/json' }, signal: controller.signal });
+    // Baking is a build/ops full-data read: public-default requests would
+    // otherwise silently bake the trimmed database.
+    const res = await fetch(BASE + fullProfileUrl(url), {
+      headers: {
+        accept: 'application/json',
+        'x-aiale-internal-token': INTERNAL_TOKEN,
+      },
+      signal: controller.signal,
+    });
     if (!res.ok) throw new Error(`${url} -> HTTP ${res.status}`);
     return res.json();
   } catch (error) {
@@ -101,6 +114,9 @@ async function mapWithConcurrency(items, worker, limit) {
 }
 
 async function main() {
+  if (!INTERNAL_TOKEN) {
+    throw new Error('AIALE_INTERNAL_FULL_TOKEN is required to bake profile=full data; refusing to bake the public profile');
+  }
   const [source, sourceStats] = await Promise.all([readFile(SOURCE_DB), stat(SOURCE_DB)]);
   const sourceSha256 = createHash('sha256').update(source).digest('hex');
   const dbConfigPath = path.join(DBDIR, 'config.json');

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { migrateActiveView, navigationSections, restoreActiveView } from './navigation';
+import { migrateActiveView, navigationSections, navigationSectionsForTables, restoreActiveView } from './navigation';
 
 describe('homepage navigation restoration', () => {
   it.each([
@@ -27,5 +27,29 @@ describe('homepage navigation restoration', () => {
     expect(migrateActiveView(null)).toBe('projectOverview');
     expect(migrateActiveView('invalid')).toBe('projectOverview');
     expect(restoreActiveView(null, 'growth')).toBe('projectOverview');
+  });
+
+  it('offers assay viewers only when their source tables are present', () => {
+    const views = (tables: string[] | null) => navigationSectionsForTables(navigationSections, tables)
+      .flatMap(section => section.items.map(item => item.view));
+
+    const full = views(['verAB_barcodes', 'dgoA_lib_variants']);
+    expect(full).toContain('viewer:verAB');
+    expect(full).toContain('viewer:dgoA');
+
+    const trim = views(['Mutations', 'Samples']);
+    expect(trim).not.toContain('viewer:verAB');
+    expect(trim).not.toContain('viewer:dgoA');
+    expect(trim).toContain('viewer:samples');
+    expect(trim).toContain('viewer:copyNumber');
+    expect(trim).toContain('tables');
+  });
+
+  it('hides assay viewers while the table inventory is unknown', () => {
+    const views = navigationSectionsForTables(navigationSections, null)
+      .flatMap(section => section.items.map(item => item.view));
+    expect(views).not.toContain('viewer:verAB');
+    expect(views).not.toContain('viewer:dgoA');
+    expect(views).toContain('viewer:samples');
   });
 });

@@ -70,13 +70,13 @@ restore() {
     mv "$API_STASH" "$API_DIR"
     echo "restored $API_DIR"
   fi
-  # The export build leaves a STATIC-export .next (export-marker.json + trailingSlash)
-  # that, if a later `npm start` reuses it, breaks SERVER mode: API routes 308-redirect
-  # to a trailing slash and 404. So always drop .next after a static build; the next
-  # `npm run build` (server) will produce a clean server .next. This prevents the
-  # "viewer connected to the DB is broken / API 404s" class of bug.
-  rm -rf .next
-  echo "cleared .next (static-export artifact) so server mode rebuilds clean"
+  # The export build leaves a STATIC-export dist dir (export-marker.json +
+  # trailingSlash) that, if a later `npm start` reuses it, breaks SERVER mode: API
+  # routes 308-redirect to a trailing slash and 404. So always drop the dist dir
+  # after a static build; the next `npm run build` (server) rebuilds clean. Honour
+  # NEXT_DIST_DIR so a deploy never deletes a running dev server's .next.
+  rm -rf "${NEXT_DIST_DIR:-.next}"
+  echo "cleared ${NEXT_DIST_DIR:-.next} (static-export artifact) so server mode rebuilds clean"
 }
 trap restore EXIT
 

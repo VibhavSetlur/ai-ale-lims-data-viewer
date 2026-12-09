@@ -1,0 +1,39 @@
+{
+  "title": "Synthetic Pathway Creation via Increased Gene Dosage: Bypassing Phosphoenolpyruvate (PEP) to Initiate Aromatic Compound Biosynthesis in Acinetobacter baylyi ADP1",
+  "shortTitle": "dgoA gene dosage bypasses PEP for aromatic biosynthesis",
+  "authors": [
+    "Chantel V. Duscent-Maitland",
+    "Xinran Lian",
+    "Eugene Kuatsjah",
+    "Stacy R. Bedore",
+    "Kendall Bowen",
+    "Gregg T. Beckham",
+    "Arvind Ramanathan",
+    "Christopher S. Henry",
+    "Christopher W. Johnson",
+    "Ellen L. Neidle"
+  ],
+  "affiliations": [
+    "Department of Microbiology, University of Georgia, Athens, GA 30602, USA",
+    "Argonne National Laboratory, Lemont, IL 60439, USA",
+    "Renewable Resources and Enabling Sciences Center, National Laboratory of the Rockies, Golden, CO 80401, USA"
+  ],
+  "journal": "ACS Synthetic Biology",
+  "year": 2026,
+  "status": "In review",
+  "manuscriptId": "sb-2026-00615j",
+  "submitted": "2026-07-10",
+  "doi": null,
+  "volume": null,
+  "pages": null,
+  "keywords": [
+    "Shikimate pathway",
+    "Acinetobacter baylyi",
+    "central metabolism",
+    "aldolase",
+    "adaptive laboratory evolution",
+    "aromatic compounds"
+  ],
+  "abstract": "The shikimate pathway for aromatic compound biosynthesis has diverse biomanufacturing applications, but engineering challenges remain. Tight regulation typically prevents significant shifts in carbon distribution. Furthermore, the yield of pathway-derived products can be restricted by the availability of phosphoenolpyruvate (PEP), which is condensed with erythrose-4-phosphate (E4P) in the first step. To address this issue, we created a pathway in Acinetobacter baylyi ADP1 in which native isozymes that use PEP as substrate were substituted with a foreign aldolase, DgoA, that can use pyruvate, in lieu of PEP, to condense with E4P. Since E4P is not the natural substrate of DgoA, the specificity of this aldolase was altered for the new pathway. Additionally, metabolic changes adjusted the pyruvate-PEP-oxaloacetate node, a major hub for carbon allocation. To increase DgoA expression, its gene was inserted in the A. baylyi chromosome, and gene dosage was augmented. Faster growth using one dgoA copy, selected during adaptive laboratory evolution, resulted from mutations affecting key enzymes of central metabolism. DgoA variants were also obtained. In one novel variant, the catalytic efficiency for condensing E4P and pyruvate increased 1.7-fold relative to a variant known to have 60-fold higher catalytic efficiency for this desired activity relative to DgoA. Mutations affecting metabolism together with the novel DgoA variant resulted in a strain that uses pyruvate rather than PEP to synthesize aromatic compounds yet grows at a comparable rate to the wild type. These results highlight the potential of this new pathway for biomanufacturing, and they advance synthetic biology techniques in A. baylyi.",
+  "citationPlaceholder": "Duscent-Maitland, C. V., Lian, X., Kuatsjah, E., Bedore, S. R., Bowen, K., Beckham, G. T., Ramanathan, A., Henry, C. S., Johnson, C. W., & Neidle, E. L. (2026). Synthetic pathway creation via increased gene dosage: bypassing phosphoenolpyruvate (PEP) to initiate aromatic compound biosynthesis in Acinetobacter baylyi ADP1. ACS Synthetic Biology (manuscript in review, sb-2026-00615j). DOI, volume and page range will be added on publication."
+}

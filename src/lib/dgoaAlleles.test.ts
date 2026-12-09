@@ -3,6 +3,7 @@ import {
   OTHER_GROUP_ID,
   dgoaAlignment,
   dgoaComposition,
+  dgoaRulerMarks,
   type DgoAMeasurement,
   type DgoAVariant,
 } from './dgoaAlleles';
@@ -158,5 +159,31 @@ describe('dgoaAlignment', () => {
     const absent = dgoaAlignment(variants, fixture, 'aa', new Set(['a3']), new Set(['s3']), 'aa');
     expect(absent.rows).toHaveLength(0);
     expect(absent.warnings.join(' ')).toContain('absent from the selected samples');
+  });
+});
+
+describe('dgoaRulerMarks', () => {
+  it('gh issue #23.2: measures tick offsets in whole sequence characters from the window start', () => {
+    const marks = dgoaRulerMarks(37, 20, 4);
+    expect(marks).toEqual([
+      { column: 37, offset: 0, position: 41 },
+      { column: 46, offset: 9, position: 50 },
+      { column: 56, offset: 19, position: 60 },
+    ]);
+    // The offset is a character-cell index, not a distance scaled by the
+    // 10px tick-label font, so it stays aligned as the window advances.
+    for (const mark of marks) {
+      expect(mark.offset).toBe(mark.column - 37);
+      expect(Number.isInteger(mark.offset)).toBe(true);
+    }
+  });
+
+  it('gh issue #23.3: labels native 1-based positions (AA residue 2, DNA nucleotide 4)', () => {
+    expect(dgoaRulerMarks(0, 12, 2).map(mark => mark.position)).toEqual([2, 10]);
+    expect(dgoaRulerMarks(0, 12, 4).map(mark => mark.position)).toEqual([4, 10]);
+  });
+
+  it('returns no ticks when the visible window is empty', () => {
+    expect(dgoaRulerMarks(0, 0, 2)).toEqual([]);
   });
 });

@@ -88,6 +88,41 @@ export interface DgoAAlignment {
 export const OTHER_GROUP_ID = '__other__';
 export const OTHER_GROUP_LABEL = 'Other';
 
+export interface DgoARulerMark {
+  /** Zero-based column in the full, unwindowed alignment. */
+  column: number;
+  /** Whole-character offset from the first visible column. */
+  offset: number;
+  /** Native 1-based sequence position printed on the tick. */
+  position: number;
+}
+
+/**
+ * Ruler ticks for the visible alignment window.
+ *
+ * `offset` is a whole-character-cell index from the window's left edge, so the
+ * renderer can place the tick with the same monospace advance as the sequence
+ * (one `ch` at the sequence font size). It must not be scaled by the smaller
+ * tick-label font, which made ticks drift left as the window advanced
+ * (gh issue #23.2).
+ */
+export function dgoaRulerMarks(
+  safeFrame: number,
+  visibleWindow: number,
+  positionOffset: number,
+): DgoARulerMark[] {
+  const marks: DgoARulerMark[] = [];
+  const start = Math.trunc(safeFrame);
+  const width = Math.max(0, Math.trunc(visibleWindow));
+  for (let column = start; column < start + width; column += 1) {
+    const position = column + positionOffset;
+    if (position % 10 === 0 || column === start) {
+      marks.push({ column, offset: column - start, position });
+    }
+  }
+  return marks;
+}
+
 const NUL = '\u0000';
 
 function compareText(a: string, b: string): number {

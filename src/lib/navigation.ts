@@ -51,6 +51,33 @@ export function restoreActiveView(value: string | null, legacyTab: string | null
   return migrateActiveView(value);
 }
 
+/** Source table required by each data-dependent assay viewer. */
+export const ASSAY_TABLE_BY_VIEW: Partial<Record<ActiveView, string>> = {
+  'viewer:verAB': 'verAB_barcodes',
+  'viewer:dgoA': 'dgoA_lib_variants',
+};
+
+/**
+ * Remove destinations whose source table is absent from the active snapshot.
+ * A null inventory means the profile is still unknown; fail closed so trim data
+ * never exposes an assay viewer that would only render an empty page.
+ */
+export function navigationSectionsForTables(
+  sections: NavigationSection[],
+  tables: readonly string[] | null,
+): NavigationSection[] {
+  const available = new Set(tables ?? []);
+  return sections
+    .map(section => ({
+      ...section,
+      items: section.items.filter(item => {
+        const required = ASSAY_TABLE_BY_VIEW[item.view];
+        return required ? available.has(required) : true;
+      }),
+    }))
+    .filter(section => section.items.length > 0);
+}
+
 /** Canonical navigation model shared by expanded and collapsed sidebar views. */
 export const navigationSections: NavigationSection[] = [
   {

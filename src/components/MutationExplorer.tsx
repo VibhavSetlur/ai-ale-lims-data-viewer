@@ -5,7 +5,7 @@ import {
   CheckSquare, Square, Search, X, AlertCircle, FlaskConical, GitCompare, RefreshCw,
   ArrowUpDown, ArrowUp, ArrowDown, ArrowRight, Filter, Download, Info,
   ChevronDown, ChevronRight, ChevronUp, Eye, EyeOff, FoldVertical, UnfoldVertical,
-  TrendingUp, Dna, ExternalLink, Layers, Sparkles,
+  TrendingUp, Dna, ExternalLink, Layers, Sparkles, SlidersHorizontal, ArrowUpToLine,
 } from 'lucide-react';
 import GrowthCurveComparison from './GrowthCurveComparison';
 import Notice, { ViewerLoading } from './ViewerNotice';
@@ -194,6 +194,10 @@ const EXPERIMENT_KEY = 'lims:mutation:experiment';
 const REGISTRY_KEY = 'lims:mutation:registry';
 const COMPARE_FILTERS_KEY = 'lims:mutation:compareFilters';
 const SAMPLE_FILTERS_KEY = 'lims:mutation:sampleFilters';
+// Side-rail open/closed preference. The rail keeps filters beside the table
+// instead of stacked above it, so the table never loses height when filters open.
+const COMPARE_RAIL_KEY = 'lims:mutation:compareRail';
+const SAMPLE_RAIL_KEY = 'lims:mutation:sampleRail';
 const COLLAPSED_GROUPS_KEY = 'lims:mutation:collapsedGroups';
 
 // Tighter Comparative defaults: drop synonymous/intergenic/pseudogene noise on
@@ -538,14 +542,42 @@ function sortSamples(samples: MutationSample[]): MutationSample[] {
   });
 }
 
+/**
+ * Honest empty state for an assay that is absent from the active snapshot.
+ * Keeps the user on the destination they chose instead of silently redirecting
+ * to Comparative Mutations. In development the Dashboard can pass a shortcut to
+ * the full LIMS profile, where these assays usually exist.
+ */
+function AssayUnavailable({ title, text, onRequestFullData }: {
+  title: string;
+  text: string;
+  onRequestFullData?: () => void;
+}) {
+  return (
+    <div className="flex-1 min-h-0 overflow-auto">
+      <Notice state="source-empty" title={title} text={text} />
+      {onRequestFullData && (
+        <div className="flex flex-wrap items-center gap-2 px-3 pb-3 text-[12px] text-[var(--text-soft)]">
+          <button type="button" className="lims-btn lims-btn-secondary" onClick={onRequestFullData}>
+            Load full data
+          </button>
+          <span>This public snapshot omits the assay; the full LIMS mirror includes it.</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
 interface MutationExplorerProps {
   initialTab?: Tab;
   showInternalTabs?: boolean;
   /** Bumped by the Dashboard on every data-mode switch; refetches through the mapped URLs. */
   dataModeEpoch?: number;
+  /** Development-only shortcut to the full LIMS profile when an assay is absent. */
+  onRequestFullData?: () => void;
 }
 
-export default function MutationExplorer({ initialTab, showInternalTabs = true, dataModeEpoch }: MutationExplorerProps) {
+export default function MutationExplorer({ initialTab, showInternalTabs = true, dataModeEpoch, onRequestFullData }: MutationExplorerProps) {
   const [tab, setTab] = useState<Tab>('samples');
   // Panels mount on first activation and then stay mounted (hidden via CSS), so
   // opening the viewer no longer fetches the 49 MB library payload, the 8 MB
@@ -618,20 +650,10 @@ export default function MutationExplorer({ initialTab, showInternalTabs = true, 
     try { localStorage.setItem(SELECTED_KEY, JSON.stringify([...selected])); } catch {}
   }, [selected, selectionHydrated]);
   useEffect(() => { try { localStorage.setItem(TAB_KEY, tab); } catch {} }, [tab]);
-  // If the active dataset has no barcode data (e.g. the TFMN1 publication snapshot
-  // DB omits verAB_barcodes), the Compare Library Variants tab is hidden; make sure
-  // we are not stranded ON it (e.g. restored from a prior session) showing a blank pane.
-  useEffect(() => {
-    if (showInternalTabs) return;
-    if (tab === 'libraryVariants' && data && data.stats && !data.stats.hasBarcodes) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- Restored tab is unavailable in this snapshot.
-      setTab('compare');
-    }
-    if (tab === 'dgoaAlleles' && data && data.stats && !data.stats.hasDgoA) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- Restored tab is unavailable in this snapshot.
-      setTab('compare');
-    }
-  }, [tab, data]);
+  // Never silently redirect away from an assay that is missing from the active
+  // snapshot. The sidebar destination is explicit, so the panel keeps the tab
+  // and renders an honest unavailable state instead of jumping to Compare
+  // Mutations (which made verAB/dgoA look like they had loaded the wrong page).
   useEffect(() => { try { localStorage.setItem(EXPERIMENT_KEY, experiment); } catch {} }, [experiment]);
   useEffect(() => { try { localStorage.setItem(REGISTRY_KEY, registry); } catch {} }, [registry]);
   useEffect(() => {
@@ -890,13 +912,11 @@ export default function MutationExplorer({ initialTab, showInternalTabs = true, 
 
       <div className={cn('flex-1 min-h-0 flex flex-col', error && 'hidden')}>
         {!loading && !showInternalTabs && tab === 'libraryVariants' && data && !data.stats?.hasBarcodes ? (
-          <div className="flex-1 min-h-0 p-3">
-            <Notice
-              state="source-empty"
-              title="verAB variant data unavailable"
-              text="This dataset does not include this assay. Unavailable data does not indicate biological absence."
-            />
-          </div>
+          <AssayUnavailable
+            title="verAB variant data unavailable"
+            text="This public snapshot does not include the verAB barcode assay. Unavailable data does not indicate biological absence."
+            onRequestFullData={onRequestFullData}
+          />
         ) : null}
         {loading && <ViewerLoading label="Loading mutation dataset…" />}
         {/* Keep tabs mounted so their state (filters, scroll, selection)
@@ -1022,20 +1042,89 @@ function ChipRow({
 }) {
   if (options.length === 0) return null;
   return (
-    <div className="flex items-center gap-1.5 flex-wrap text-[11px]">
-      <span className="text-[var(--text-soft)] dark:text-[var(--text-soft)] font-medium uppercase tracking-wider text-[10px] w-20 shrink-0">{label}</span>
-      <select className="lims-select max-w-full" aria-label={`Add ${label} filter`} value="" onChange={event => { if (event.target.value) onToggle(event.target.value); }}>
+    <div className="space-y-1 text-[11px]">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[10px] font-medium uppercase tracking-wider text-[var(--text-soft)]">{label}</span>
+        {active.size > 0 && (
+          <button onClick={onClear} className="text-[10.5px] text-[var(--text-faint)] hover:text-[var(--text)]">clear</button>
+        )}
+      </div>
+      <select
+        className="lims-select w-full"
+        aria-label={`Add ${label} filter`}
+        value=""
+        onChange={event => { if (event.target.value) onToggle(event.target.value); }}
+      >
         <option value="">Choose {label.toLowerCase()}…</option>
-        {options.map(option => <option key={option.value} value={option.value}>{active.has(option.value) ? 'Selected · ' : ''}{option.value} ({option.count})</option>)}
+        {options.map(option => (
+          <option key={option.value} value={option.value}>
+            {active.has(option.value) ? 'Selected · ' : ''}{option.value} ({option.count})
+          </option>
+        ))}
       </select>
-      {[...active].map(value => <button key={value} type="button" className="lims-chip lims-chip-accent" onClick={() => onToggle(value)} aria-label={`Remove ${label} filter: ${value}`}>{value} <X className="h-3 w-3" aria-hidden="true" /></button>)}
       {active.size > 0 && (
-        <button onClick={onClear} className="text-[var(--text-faint)] dark:text-[var(--text-faint)] hover:text-[var(--text)] dark:hover:text-[var(--text)] text-[10.5px]">
-          clear
-        </button>
+        <div className="flex flex-wrap gap-1">
+          {[...active].map(value => (
+            <button key={value} type="button" className="lims-chip lims-chip-accent" onClick={() => onToggle(value)} aria-label={`Remove ${label} filter: ${value}`}>
+              {value} <X className="h-3 w-3" aria-hidden="true" />
+            </button>
+          ))}
+        </div>
       )}
     </div>
   );
+}
+
+/* Side rail shared by both mutation panels. On wide screens it is a normal
+   column beside the table; below 1280px it becomes an overlay drawer so the
+   table keeps its full width. Opening/closing never changes table height. */
+function FilterRail({
+  open, onClose, title, children, footer,
+}: {
+  open: boolean; onClose: () => void; title: string;
+  children: React.ReactNode; footer?: React.ReactNode;
+}) {
+  if (!open) return null;
+  return (
+    <>
+      <div className="absolute inset-0 z-30 bg-black/25 min-[1280px]:hidden" onClick={onClose} aria-hidden="true" />
+      <aside
+        className="absolute inset-y-0 left-0 z-40 flex w-[286px] max-w-[85%] shrink-0 flex-col border-r border-[var(--border)] bg-[var(--surface-2)] shadow-xl min-[1280px]:static min-[1280px]:z-auto min-[1280px]:w-[286px] min-[1280px]:shadow-none"
+        aria-label={title}
+      >
+        <div className="flex items-center justify-between gap-2 border-b border-[var(--border)] px-3 py-2">
+          <span className="text-[12px] font-semibold text-[var(--text)]">{title}</span>
+          <button onClick={onClose} className="lims-btn lims-btn-ghost !p-1" title="Hide filters" aria-label="Hide filters">
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-3 py-3">{children}</div>
+        {footer && <div className="border-t border-[var(--border)] p-3">{footer}</div>}
+      </aside>
+    </>
+  );
+}
+
+function FilterSection({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) {
+  return (
+    <section className="space-y-1.5">
+      <h3 className="lims-label">{title}</h3>
+      {hint && <p className="text-[10.5px] leading-snug text-[var(--text-faint)]">{hint}</p>}
+      {children}
+    </section>
+  );
+}
+
+/* Persisted rail preference; default open on wide screens so the filter
+   placement is discoverable on first visit. */
+function railDefault(key: string, wideDefault: boolean): boolean {
+  if (typeof window === 'undefined') return wideDefault;
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw === '1') return true;
+    if (raw === '0') return false;
+  } catch {}
+  return window.innerWidth >= 1280;
 }
 
 function SampleSelectionPanel({
@@ -1050,7 +1139,7 @@ function SampleSelectionPanel({
 }) {
   const [filters, setFilters] = useState<SampleFilters>(EMPTY_SAMPLE_FILTERS);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
-  const [showFilters, setShowFilters] = useState(false);
+  const [showFilters, setShowFilters] = useState(() => railDefault(SAMPLE_RAIL_KEY, true));
   const [hydrated, setHydrated] = useState(false);
   // The sample whose growth-curve sparkline was clicked; drives the modal.
   const [growthCurveSample, setGrowthCurveSample] = useState<MutationSample | null>(null);
@@ -1113,6 +1202,9 @@ function SampleSelectionPanel({
     if (!hydrated) return;
     try { localStorage.setItem(COLLAPSED_GROUPS_KEY, JSON.stringify([...collapsed])); } catch {}
   }, [collapsed, hydrated]);
+  useEffect(() => {
+    try { localStorage.setItem(SAMPLE_RAIL_KEY, showFilters ? '1' : '0'); } catch {}
+  }, [showFilters]);
 
   const mutationCountBySample = useMemo(() => {
     const m = new Map<string, number>();
@@ -1352,21 +1444,27 @@ function SampleSelectionPanel({
 
   return (
     <div className="flex flex-col h-full min-h-0">
-      <div className="px-3 pt-2"><ViewInfo title="Sample Selection" description="Filter and select samples for mutation, growth, library-variant, and copy-number comparisons." detail="Options reflect the loaded read-only snapshot." /></div>
-      {/* Search + summary row */}
-      <div className="px-3 py-2 border-b border-[var(--border)] dark:border-[var(--border)] flex items-center gap-2 bg-[var(--surface)] dark:bg-[var(--surface)] flex-wrap">
-        <div className="relative flex-1 max-w-md min-w-[180px]">
-          <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--text-faint)] dark:text-[var(--text-faint)]" />
+      {/* One compact toolbar. Filters live in the side rail so opening them
+          never pushes the sample table down. */}
+      <div className="flex flex-wrap items-center gap-2 border-b border-[var(--border)] px-3 py-2">
+        <div className="flex shrink-0 items-center gap-1.5">
+          <h2 className="text-[13px] font-semibold text-[var(--text)]">Sample Selection</h2>
+          <Tooltip content="Filter and select samples for mutation, growth, library-variant, and copy-number comparisons. Options reflect the loaded read-only snapshot.">
+            <Info className="h-3.5 w-3.5 text-[var(--text-faint)]" aria-label="About sample selection" />
+          </Tooltip>
+        </div>
+        <div className="relative min-w-[180px] max-w-md flex-1">
+          <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-faint)]" />
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             aria-label="Search samples"
-            placeholder="Search by name, strain, experiment, replicate, donor, condition…"
-            className="lims-input pl-8 pr-7 !py-1.5"
+            placeholder="Search name, strain, experiment, donor, condition…"
+            className="lims-input py-1.5 pl-8 pr-7"
           />
           {search && (
             <button onClick={() => setSearch('')} className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--text-faint)] hover:text-[var(--text)]" title="Clear search">
-              <X className="w-3 h-3" />
+              <X className="h-3 w-3" />
             </button>
           )}
         </div>
@@ -1378,9 +1476,9 @@ function SampleSelectionPanel({
           aria-expanded={showFilters}
           aria-controls="sample-filters"
         >
-          <Filter className="w-3 h-3" /> Filters
+          <SlidersHorizontal className="h-3 w-3" /> Filters
           {activeFacetCount > 0 && (
-            <span className="ml-0.5 px-1 rounded-full bg-[var(--accent-600)] text-[var(--on-accent)] text-[9.5px] font-semibold tabular-nums leading-none py-0.5">
+            <span className="ml-0.5 rounded-full bg-[var(--accent-600)] px-1 py-0.5 text-[9.5px] font-semibold leading-none tabular-nums text-[var(--on-accent)]">
               {activeFacetCount}
             </span>
           )}
@@ -1391,96 +1489,120 @@ function SampleSelectionPanel({
           className="lims-toolbtn"
           title="Show only samples you've selected"
         >
-          {filters.selectedOnly ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
+          {filters.selectedOnly ? <Eye className="h-3 w-3" /> : <EyeOff className="h-3 w-3" />}
           Selected only
         </button>
-        <button onClick={expandAll} className="lims-toolbtn" title="Expand every group">
-          <UnfoldVertical className="w-3 h-3" /> Expand
-        </button>
-        <button onClick={collapseAll} className="lims-toolbtn" title="Collapse every group">
-          <FoldVertical className="w-3 h-3" /> Collapse
-        </button>
-        <button
-          onClick={selectEndpoints}
-          className="lims-toolbtn"
-          title="Select the first and last transfer per group (useful for time-course endpoints)"
-          disabled={grouped.length === 0}
-        >
-          Select endpoints
-        </button>
-        {anyFilterActive && (
-          <button
-            onClick={() => { clearAllFilters(); setSearch(''); }}
-            className="lims-btn lims-btn-ghost !text-[11px]"
-            title="Clear search + all chip filters"
-          >
-            Reset all
-          </button>
-        )}
+        <div className="ml-auto whitespace-nowrap text-[11px] tabular-nums text-[var(--text-soft)]">
+          {selected.size} selected · {filtered.length}/{samples.length} shown · {grouped.length} group{grouped.length === 1 ? '' : 's'}
+        </div>
         {selected.size > 0 && (
           <button
             onClick={() => setSelected(new Set())}
             className="lims-btn lims-btn-ghost !text-[11px]"
             title="Clear all samples from your selection"
           >
-            <X className="w-3 h-3" /> Clear selection ({selected.size})
+            <X className="h-3 w-3" /> Clear
           </button>
         )}
-        <div className="text-[11px] text-[var(--text-soft)] ml-auto tabular-nums whitespace-nowrap">
-          {selected.size} selected · {filtered.length}/{samples.length} shown · {grouped.length} group{grouped.length === 1 ? '' : 's'}
-        </div>
       </div>
 
-      {activeFacetCount > 0 && <div className="flex flex-wrap items-center gap-2 border-b border-[var(--border)] bg-[var(--surface-2)] px-3 py-2" aria-label="Active sample filters">
-        {(Object.entries(filters.chips) as [ChipKey, string[]][]).flatMap(([key, values]) => values.map(value => <button key={`${key}:${value}`} className="lims-chip lims-chip-accent" onClick={() => toggleChip(key, value)} aria-label={`Remove ${key} filter: ${value}`}>{key.replaceAll('_', ' ')}: {value} <X className="h-3 w-3" aria-hidden="true" /></button>))}
-        {(filters.transferMin !== null || filters.transferMax !== null) && <span className="lims-chip">Transfer: {filters.transferMin ?? 'any'}–{filters.transferMax ?? 'any'}</span>}
-        <button className="lims-btn lims-btn-ghost" onClick={() => { clearAllFilters(); setSearch(''); }}>Clear all filters</button>
-      </div>}
+      <div className="relative flex min-h-0 flex-1">
+        <FilterRail
+          open={showFilters}
+          onClose={() => setShowFilters(false)}
+          title="Sample filters"
+          footer={
+            <button
+              onClick={() => { clearAllFilters(); setSearch(''); }}
+              className="lims-btn lims-btn-secondary w-full !text-[11px]"
+              title="Clear search and all facet filters"
+            >
+              Reset all filters
+            </button>
+          }
+        >
+          <div id="sample-filters" role="region" aria-label="Sample filters" className="space-y-4">
+            <FilterSection title="Facets" hint="Each facet narrows the options in the others.">
+              <ChipRow label="Experiment" options={chipOptions.experiment} active={new Set(filters.chips.experiment)}
+                       onToggle={v => toggleChip('experiment', v)} onClear={() => clearChip('experiment')} />
+              <ChipRow label="Breseq run" options={chipOptions.breseq_registry_id} active={new Set(filters.chips.breseq_registry_id)}
+                       onToggle={v => toggleChip('breseq_registry_id', v)} onClear={() => clearChip('breseq_registry_id')} />
+              <ChipRow label="Replicate" options={chipOptions.replicate} active={new Set(filters.chips.replicate)}
+                       onToggle={v => toggleChip('replicate', v)} onClear={() => clearChip('replicate')} />
+              <ChipRow label="Donor DNA" options={chipOptions.donor_dna} active={new Set(filters.chips.donor_dna)}
+                       onToggle={v => toggleChip('donor_dna', v)} onClear={() => clearChip('donor_dna')} />
+              <ChipRow label="Strain" options={chipOptions.strain} active={new Set(filters.chips.strain)}
+                       onToggle={v => toggleChip('strain', v)} onClear={() => clearChip('strain')} />
+              <ChipRow label="Condition" options={chipOptions.condition} active={new Set(filters.chips.condition)}
+                       onToggle={v => toggleChip('condition', v)} onClear={() => clearChip('condition')} />
+              <ChipRow label="Seqorder" options={chipOptions.seqorder} active={new Set(filters.chips.seqorder)}
+                       onToggle={v => toggleChip('seqorder', v)} onClear={() => clearChip('seqorder')} />
+              <ChipRow label="verAB" options={chipOptions.verab} active={new Set(filters.chips.verab)}
+                       onToggle={v => toggleChip('verab', v)} onClear={() => clearChip('verab')} />
+              <div className="space-y-1">
+                <span className="text-[10px] font-medium uppercase tracking-wider text-[var(--text-soft)]">Transfer</span>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="number" placeholder="min"
+                    value={filters.transferMin ?? ''}
+                    onChange={e => setFilters(prev => ({ ...prev, transferMin: e.target.value === '' ? null : Number(e.target.value) }))}
+                    className="lims-input w-full !py-1 !text-[11px] tabular-nums"
+                    aria-label="Minimum transfer"
+                  />
+                  <span className="text-[10.5px] text-[var(--text-faint)]">to</span>
+                  <input
+                    type="number" placeholder="max"
+                    value={filters.transferMax ?? ''}
+                    onChange={e => setFilters(prev => ({ ...prev, transferMax: e.target.value === '' ? null : Number(e.target.value) }))}
+                    className="lims-input w-full !py-1 !text-[11px] tabular-nums"
+                    aria-label="Maximum transfer"
+                  />
+                  {(filters.transferMin !== null || filters.transferMax !== null) && (
+                    <button onClick={() => setFilters(prev => ({ ...prev, transferMin: null, transferMax: null }))}
+                            className="text-[10.5px] text-[var(--text-faint)] hover:text-[var(--text)]" title="Clear transfer range">clear</button>
+                  )}
+                </div>
+              </div>
+            </FilterSection>
 
-      {/* Chip filter rows */}
-      {showFilters && (
-        <div className="max-h-32 min-[1280px]:max-h-40 overflow-y-auto overscroll-contain px-3 py-2 border-b border-[var(--border)] dark:border-[var(--border)] bg-[var(--surface-2)]/60 dark:bg-[var(--surface)]/60 space-y-1.5" id="sample-filters" role="region" tabIndex={0} aria-label="Sample filters">
-          <ChipRow label="Experiment" options={chipOptions.experiment} active={new Set(filters.chips.experiment)}
-                   onToggle={v => toggleChip('experiment', v)} onClear={() => clearChip('experiment')} />
-          <ChipRow label="Breseq run" options={chipOptions.breseq_registry_id} active={new Set(filters.chips.breseq_registry_id)}
-                   onToggle={v => toggleChip('breseq_registry_id', v)} onClear={() => clearChip('breseq_registry_id')} />
-          <ChipRow label="Replicate" options={chipOptions.replicate} active={new Set(filters.chips.replicate)}
-                   onToggle={v => toggleChip('replicate', v)} onClear={() => clearChip('replicate')} />
-          <ChipRow label="Donor DNA" options={chipOptions.donor_dna} active={new Set(filters.chips.donor_dna)}
-                   onToggle={v => toggleChip('donor_dna', v)} onClear={() => clearChip('donor_dna')} />
-          <ChipRow label="Strain" options={chipOptions.strain} active={new Set(filters.chips.strain)}
-                   onToggle={v => toggleChip('strain', v)} onClear={() => clearChip('strain')} />
-          <ChipRow label="Condition" options={chipOptions.condition} active={new Set(filters.chips.condition)}
-                   onToggle={v => toggleChip('condition', v)} onClear={() => clearChip('condition')} />
-          <ChipRow label="Seqorder" options={chipOptions.seqorder} active={new Set(filters.chips.seqorder)}
-                   onToggle={v => toggleChip('seqorder', v)} onClear={() => clearChip('seqorder')} />
-          <ChipRow label="verAB" options={chipOptions.verab} active={new Set(filters.chips.verab)}
-                   onToggle={v => toggleChip('verab', v)} onClear={() => clearChip('verab')} />
-          <div className="flex items-center gap-1.5 text-[11px]">
-            <span className="text-[var(--text-soft)] dark:text-[var(--text-soft)] font-medium uppercase tracking-wider text-[10px] w-20 shrink-0">Transfer</span>
-            <input
-              type="number" placeholder="min"
-              value={filters.transferMin ?? ''}
-              onChange={e => setFilters(prev => ({ ...prev, transferMin: e.target.value === '' ? null : Number(e.target.value) }))}
-              className="w-16 text-[11px] border border-[var(--border-strong)] dark:border-[var(--border-strong)] rounded px-1.5 py-0.5 bg-[var(--surface)] dark:bg-[var(--surface-2)] dark:text-[var(--text)] outline-none tabular-nums"
-            />
-            <span className="text-[var(--text-faint)] dark:text-[var(--text-faint)]">to</span>
-            <input
-              type="number" placeholder="max"
-              value={filters.transferMax ?? ''}
-              onChange={e => setFilters(prev => ({ ...prev, transferMax: e.target.value === '' ? null : Number(e.target.value) }))}
-              className="w-16 text-[11px] border border-[var(--border-strong)] dark:border-[var(--border-strong)] rounded px-1.5 py-0.5 bg-[var(--surface)] dark:bg-[var(--surface-2)] dark:text-[var(--text)] outline-none tabular-nums"
-            />
-            {(filters.transferMin !== null || filters.transferMax !== null) && (
-              <button onClick={() => setFilters(prev => ({ ...prev, transferMin: null, transferMax: null }))}
-                      className="text-[var(--text-faint)] dark:text-[var(--text-faint)] hover:text-[var(--text)] dark:hover:text-[var(--text)] text-[10.5px]">clear</button>
-            )}
+            <FilterSection title="Groups" hint="Bulk actions apply to the filtered table.">
+              <div className="grid grid-cols-2 gap-1.5">
+                <button onClick={expandAll} className="lims-btn lims-btn-secondary !text-[11px]" title="Expand every group">
+                  <UnfoldVertical className="h-3 w-3" /> Expand all
+                </button>
+                <button onClick={collapseAll} className="lims-btn lims-btn-secondary !text-[11px]" title="Collapse every group">
+                  <FoldVertical className="h-3 w-3" /> Collapse all
+                </button>
+                <button
+                  onClick={selectEndpoints}
+                  className="lims-btn lims-btn-secondary col-span-2 !text-[11px]"
+                  title="Select the first and last transfer per group (useful for time-course endpoints)"
+                  disabled={grouped.length === 0}
+                >
+                  Select endpoints
+                </button>
+              </div>
+            </FilterSection>
           </div>
-        </div>
-      )}
+        </FilterRail>
 
-      {/* Sample table */}
-      <div className="flex-1 min-h-0 overflow-auto focus:outline-none focus:ring-2 focus:ring-[var(--accent-600)] focus:ring-inset" role="region" aria-label="Sample table — scroll horizontally for all columns" tabIndex={0} aria-busy={loading}>
+        <div className="flex min-w-0 flex-1 flex-col">
+          {activeFacetCount > 0 && (
+            <div className="flex flex-wrap items-center gap-2 border-b border-[var(--border)] bg-[var(--surface-2)] px-3 py-1.5" aria-label="Active sample filters">
+              {(Object.entries(filters.chips) as [ChipKey, string[]][]).flatMap(([key, values]) => values.map(value => (
+                <button key={`${key}:${value}`} className="lims-chip lims-chip-accent" onClick={() => toggleChip(key, value)} aria-label={`Remove ${key} filter: ${value}`}>
+                  {key.replaceAll('_', ' ')}: {value} <X className="h-3 w-3" aria-hidden="true" />
+                </button>
+              )))}
+              {(filters.transferMin !== null || filters.transferMax !== null) && (
+                <span className="lims-chip">Transfer: {filters.transferMin ?? 'any'}–{filters.transferMax ?? 'any'}</span>
+              )}
+              <button className="lims-btn lims-btn-ghost !text-[10.5px]" onClick={() => { clearAllFilters(); setSearch(''); }}>Clear all filters</button>
+            </div>
+          )}
+
+          {/* Sample table */}
+          <div className="flex-1 min-h-0 overflow-auto focus:outline-none focus:ring-2 focus:ring-[var(--accent-600)] focus:ring-inset" role="region" aria-label="Sample table — scroll horizontally for all columns" tabIndex={0} aria-busy={loading}>
         <table className="w-full text-[12px] border-collapse">
           <thead className="sticky top-0 z-10 bg-[var(--surface-2)] border-b border-[var(--border)]">
             <tr className="text-left text-[var(--text-soft)]">
@@ -1669,6 +1791,8 @@ function SampleSelectionPanel({
             })}
           </tbody>
         </table>
+          </div>
+        </div>
       </div>
       {growthCurveSample && (
         <GrowthCurveModal
@@ -1749,7 +1873,9 @@ function ComparativePanel({
   // Compact headers collapse the per-sample metadata rows (condition + growth
   // sparkline) so the heatmap gets more vertical room. The grouping bands stay
   // (they carry experiment/condition/strain context) but condition/OD rows hide.
-  const [compactHeaders, setCompactHeaders] = useState(false);
+  // Default on: with five default grouping levels the full header can consume a
+  // third of the viewport before a single mutation row is visible.
+  const [compactHeaders, setCompactHeaders] = useState(true);
   // The mutation whose name was clicked; drives the rich detail modal.
   const [detailMutation, setDetailMutation] = useState<MutationRow | null>(null);
   // The sample whose growth-curve sparkline was clicked; drives the growth modal.
@@ -1759,6 +1885,10 @@ function ComparativePanel({
   const [detailGroup, setDetailGroup] = useState<{ levelKey: GroupLevelKey; levelLabel: string; label: string; rows: MutationSample[] } | null>(null);
   const heatmapFigureRef = useRef<HTMLDivElement | null>(null);
   const [filtersHydrated, setFiltersHydrated] = useState(false);
+  // Filters live in a side rail (beside the heatmap) instead of stacking above
+  // it. Persisted so a user who prefers the wide table keeps it wide.
+  const [railOpen, setRailOpen] = useState(() => railDefault(COMPARE_RAIL_KEY, true));
+  const [showScrollTop, setShowScrollTop] = useState(false);
 
   // Debounce the mutation text filter (250 ms) so filtering does not re-run per keystroke.
   const debouncedMutFilter = useDebouncedValue(mutFilter, 250);
@@ -1831,11 +1961,25 @@ function ComparativePanel({
       localStorage.setItem(COMPARE_FILTERS_KEY, JSON.stringify(payload));
     } catch {}
   }, [filtersHydrated, mutFilter, metricFilter, snpTypes, minFreq, minPresence, hideEmpty, hideEmptySamples, sortKey, sortDir, groupOrder, selectedMutations, compareMutationsOnly, coordRef]);
+  useEffect(() => {
+    try { localStorage.setItem(COMPARE_RAIL_KEY, railOpen ? '1' : '0'); } catch {}
+  }, [railOpen]);
 
   const toggleSnpType = (t: string) => {
     const next = new Set(snpTypes);
     if (next.has(t)) next.delete(t); else next.add(t);
     setSnpTypes(next);
+  };
+
+  const clearAllCompareFilters = () => {
+    setMutFilter('');
+    setMetricFilter('all');
+    setMinPresence(0);
+    setMinFreq(0);
+    setSnpTypes(new Set());
+    setHideEmpty(false);
+    setHideEmptySamples(false);
+    setCompareMutationsOnly(false);
   };
 
   // External request (from the Copy Number tab "compare these" action) to force
@@ -2013,6 +2157,20 @@ function ComparativePanel({
   }, [selectedSamples, renderedMutations, hideEmptySamples]);
 
   const hiddenSampleCount = selectedSamples.length - visibleSamples.length;
+
+  // Badge count for the filter toggle. Defaults (the high-signal class set and
+  // hide-empty-rows) are not counted as user changes.
+  const snpTypesAreDefault =
+    snpTypes.size === DEFAULT_SNP_TYPES.length && DEFAULT_SNP_TYPES.every(t => snpTypes.has(t));
+  const activeCompareFilterCount =
+    (mutFilter.trim() ? 1 : 0) +
+    (metricFilter !== 'all' ? 1 : 0) +
+    (minPresence > 0 ? 1 : 0) +
+    (minFreq > 0 ? 1 : 0) +
+    (!snpTypesAreDefault ? 1 : 0) +
+    (!hideEmpty ? 1 : 0) +
+    (hideEmptySamples ? 1 : 0) +
+    (compareMutationsOnly ? 1 : 0);
 
   // Peers for the growth-curve modal: visible samples sharing the focused
   // sample's experiment + replicate + donor_dna (same-group replicates/timepoints).
@@ -2201,22 +2359,30 @@ function ComparativePanel({
 
   return (
     <div className="flex flex-col h-full min-h-0">
-      <div className="px-3 pt-2"><ViewInfo title="Compare Mutations" description="Compare mutation frequencies and copy-number measurements across selected samples in one matrix." detail="Frequencies use fixed 0-100%; copy-number rows use their displayed numeric scale." /></div>
-      {/* Controls */}
-      <div className="px-3 py-2 border-b border-[var(--border)] dark:border-[var(--border)] bg-[var(--surface)] dark:bg-[var(--surface)] flex items-center gap-2 flex-wrap" data-tour="compare-controls">
-        <div className="relative">
-          <Filter className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--text-faint)] dark:text-[var(--text-faint)]" />
+      {/* One compact toolbar; every filter lives in the side rail so the
+          heatmap keeps the remaining height and never jumps when filters open. */}
+      <div className="flex flex-wrap items-center gap-2 border-b border-[var(--border)] bg-[var(--surface)] px-3 py-2" data-tour="compare-controls">
+        <div className="flex shrink-0 items-center gap-1.5">
+          <h2 className="text-[13px] font-semibold text-[var(--text)]">Compare Mutations</h2>
+          <Tooltip content="Compare mutation frequencies and copy-number measurements across selected samples in one matrix. Frequencies use fixed 0-100%; copy-number rows use their displayed numeric scale.">
+            <Info className="h-3.5 w-3.5 text-[var(--text-faint)]" aria-label="About the mutation comparison" />
+          </Tooltip>
+        </div>
+        <div className="relative min-w-[180px] max-w-sm flex-1">
+          <Filter className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-faint)]" />
           <input
             value={mutFilter}
             onChange={e => setMutFilter(e.target.value)}
-            aria-label="Search mutations" placeholder="Filter mutations (gene, variant, type…)"
-            className="pl-8 pr-2 py-1 text-[12px] border border-[var(--border-strong)] dark:border-[var(--border-strong)] rounded bg-[var(--surface)] dark:bg-[var(--surface-2)] dark:text-[var(--text)] outline-none w-60"
+            aria-label="Search mutations"
+            placeholder="Filter mutations (gene, variant, type…)"
+            className="lims-input py-1 pl-8 pr-2"
           />
         </div>
         <select
           value={metricFilter}
           onChange={e => setMetricFilter(e.target.value as 'all' | 'frequency' | 'copy_number')}
-          className="text-[12px] border border-[var(--border-strong)] dark:border-[var(--border-strong)] rounded px-2 py-1 bg-[var(--surface)] dark:bg-[var(--surface-2)] dark:text-[var(--text)] outline-none"
+          className="lims-select !w-auto"
+          aria-label="Metric filter"
         >
           <option value="all">All metrics</option>
           <option value="frequency">Frequency only</option>
@@ -2230,43 +2396,26 @@ function ComparativePanel({
           onChange={e => setCoordRef(e.target.value as CoordinateReferenceKey)}
           aria-label="Coordinate reference"
           title="Coordinate reference for the displayed locus (table, modal, genome track)"
-          className="text-[12px] border border-[var(--border-strong)] dark:border-[var(--border-strong)] rounded px-2 py-1 bg-[var(--surface)] dark:bg-[var(--surface-2)] dark:text-[var(--text)] outline-none"
+          className="lims-select !w-auto"
         >
           {COORDINATE_REFERENCES.map(c => <option key={c.key} value={c.key}>{c.label}</option>)}
         </select>
-        <details className="min-w-0 basis-full rounded-md border border-[var(--border)] p-2">
-          <summary className="cursor-pointer text-[12px] font-medium">Filters · presence, frequency and empty rows/columns</summary>
-          <div className="mt-2 flex flex-wrap items-center gap-3">
-        <label className="text-[11px] text-[var(--text-soft)] dark:text-[var(--text-soft)] flex items-center gap-1.5">
-          min. samples present
-          <input
-            type="number" min={0} max={selectedSamples.length}
-            value={minPresence}
-            onChange={e => setMinPresence(Math.max(0, Math.min(selectedSamples.length, parseInt(e.target.value || '0', 10))))}
-            className="w-14 text-[12px] border border-[var(--border-strong)] dark:border-[var(--border-strong)] rounded px-1.5 py-0.5 bg-[var(--surface)] dark:bg-[var(--surface-2)] dark:text-[var(--text)] outline-none tabular-nums"
-          />
-        </label>
-        <label className="text-[11px] text-[var(--text-soft)] dark:text-[var(--text-soft)] flex items-center gap-1.5" title="Hide rows whose maximum frequency across selected samples is below this threshold">
-          min. frequency
-          <input
-            type="number" min={0} max={1} step={0.05}
-            value={minFreq}
-            onChange={e => setMinFreq(Math.max(0, Math.min(1, parseFloat(e.target.value || '0'))))}
-            className="w-16 text-[12px] border border-[var(--border-strong)] dark:border-[var(--border-strong)] rounded px-1.5 py-0.5 bg-[var(--surface)] dark:bg-[var(--surface-2)] dark:text-[var(--text)] outline-none tabular-nums"
-          />
-        </label>
-        <label className="text-[11px] text-[var(--text-soft)] dark:text-[var(--text-soft)] flex items-center gap-1" title="Drop mutation rows whose visible cells are all empty">
-          <input type="checkbox" checked={hideEmpty} onChange={e => setHideEmpty(e.target.checked)} className="accent-[var(--accent-500)]" />
-          hide empty rows
-        </label>
-        <label className="text-[11px] text-[var(--text-soft)] dark:text-[var(--text-soft)] flex items-center gap-1" title="Drop sample columns whose every visible mutation cell has no value (useful for screening for a mutation across the full DB)">
-          <input type="checkbox" checked={hideEmptySamples} onChange={e => setHideEmptySamples(e.target.checked)} className="accent-[var(--accent-500)]" />
-          hide empty columns
-        </label>
-          </div>
-        </details>
-
-        <div className="text-[11px] text-[var(--text-soft)] dark:text-[var(--text-soft)] ml-auto tabular-nums">
+        <button
+          onClick={() => setRailOpen(v => !v)}
+          data-on={railOpen}
+          className="lims-toolbtn"
+          title="Show or hide comparison filters"
+          aria-expanded={railOpen}
+          aria-controls="compare-filters"
+        >
+          <SlidersHorizontal className="h-3 w-3" /> Filters
+          {activeCompareFilterCount > 0 && (
+            <span className="ml-0.5 rounded-full bg-[var(--accent-600)] px-1 py-0.5 text-[9.5px] font-semibold leading-none tabular-nums text-[var(--on-accent)]">
+              {activeCompareFilterCount}
+            </span>
+          )}
+        </button>
+        <div className="ml-auto whitespace-nowrap text-[11px] tabular-nums text-[var(--text-soft)]">
           {hiddenSampleCount > 0
             ? <>{visibleSamples.length}/{selectedSamples.length} samples · {renderedMutations.length}/{mutations.length} mutations</>
             : <>{selectedSamples.length} samples · {renderedMutations.length}/{mutations.length} mutations</>
@@ -2276,27 +2425,27 @@ function ComparativePanel({
           onClick={() => setCompareMutationsOnly(v => !v)}
           disabled={selectedMutations.size === 0 && !compareMutationsOnly}
           className={cn(
-            'flex items-center gap-1 px-2 py-1 text-[11px] rounded border transition-colors',
+            'flex items-center gap-1 rounded border px-2 py-1 text-[11px] transition-colors',
             compareMutationsOnly
-              ? 'border-blue-400 dark:border-blue-600 bg-blue-600 text-white hover:bg-blue-700'
-              : 'border-[var(--border-strong)] dark:border-[var(--border-strong)] text-[var(--text-soft)] dark:text-[var(--text-soft)] hover:bg-[var(--surface-2)] dark:hover:bg-[var(--surface-2)] disabled:opacity-40 disabled:cursor-not-allowed'
+              ? 'border-blue-400 bg-blue-600 text-white hover:bg-blue-700 dark:border-blue-600'
+              : 'border-[var(--border-strong)] text-[var(--text-soft)] hover:bg-[var(--surface-2)] disabled:cursor-not-allowed disabled:opacity-40 dark:border-[var(--border-strong)] dark:text-[var(--text-soft)] dark:hover:bg-[var(--surface-2)]'
           )}
           title={compareMutationsOnly
             ? 'Showing only the checked mutation subset. Click to show all (selection kept).'
             : 'Show only the mutations you checked. Selection is kept when toggled off.'}
         >
-          <GitCompare className="w-3 h-3" />
+          <GitCompare className="h-3 w-3" />
           {compareMutationsOnly
-            ? <>Showing {renderedMutations.length} selected · show all</>
-            : <>Compare {selectedMutations.size} mutation{selectedMutations.size === 1 ? '' : 's'}</>}
+            ? <>Showing {renderedMutations.length} checked · show all</>
+            : <>Only checked{selectedMutations.size > 0 ? ` (${selectedMutations.size})` : ''}</>}
         </button>
         <button
           onClick={exportCsv}
-          className="flex items-center gap-1 px-2 py-1 text-[11px] text-[var(--text-soft)] dark:text-[var(--text-soft)] border border-[var(--border-strong)] dark:border-[var(--border-strong)] rounded hover:bg-[var(--surface-2)] dark:hover:bg-[var(--surface-2)]"
+          className="flex items-center gap-1 rounded border border-[var(--border-strong)] px-2 py-1 text-[11px] text-[var(--text-soft)] hover:bg-[var(--surface-2)] dark:border-[var(--border-strong)] dark:text-[var(--text-soft)] dark:hover:bg-[var(--surface-2)]"
           title="Export the current comparison as CSV"
           disabled={renderedMutations.length === 0}
         >
-          <Download className="w-3 h-3" />
+          <Download className="h-3 w-3" />
           CSV
         </button>
         <ExportFigureMenu
@@ -2308,150 +2457,242 @@ function ComparativePanel({
         />
       </div>
 
-      <details className="min-w-0 border-b border-[var(--border)]" data-figure-omit>
-        <summary className="cursor-pointer px-3 py-2 text-[12px] font-medium">Mutation classes, column grouping & sort · {snpTypes.size === 0 ? 'all classes' : `${snpTypes.size} active classes`}</summary>
-      <div className="flex flex-wrap items-center gap-2 px-3 py-2 text-[12px] text-[var(--text-soft)]" aria-label="Active mutation filters">
-        {mutFilter && <span className="lims-chip">Search: {mutFilter}</span>}
-        {metricFilter !== 'all' && <span className="lims-chip">{metricFilter}</span>}
-        {minPresence > 0 && <span className="lims-chip">Presence ≥ {minPresence}</span>}
-        {minFreq > 0 && <span className="lims-chip">Frequency ≥ {minFreq}</span>}
-        {snpTypes.size > 0 && <span className="lims-chip">Classes: {[...snpTypes].join(', ')}</span>}
-        {hideEmpty && <span className="lims-chip">Empty rows hidden</span>}
-        {hideEmptySamples && <span className="lims-chip">Empty columns hidden</span>}
-        <button className="lims-btn lims-btn-ghost" onClick={() => { setMutFilter(''); setMetricFilter('all'); setMinPresence(0); setMinFreq(0); setSnpTypes(new Set()); setHideEmpty(false); setHideEmptySamples(false); setCompareMutationsOnly(false); }}>Clear all filters</button>
-        <span>Frequency: fixed 0–100%; copy number: row-local numeric scale. Amber outlines: provided in donor DNA, including measured zero.</span>
-      </div>
-      {/* SNP type filter pills */}
-      {availableSnpTypes.length > 0 && (
-        <div className="px-3 py-1.5 border-b border-[var(--border)] dark:border-[var(--border)] bg-[var(--surface-2)]/60 dark:bg-[var(--surface)]/60 flex items-center gap-1.5 text-[11px] text-[var(--text-soft)] dark:text-[var(--text-soft)] flex-wrap">
-          <span className="mr-1">Mutation class:</span>
-          {availableSnpTypes.map(t => {
-            const active = snpTypes.has(t);
-            return (
-              <button
-                key={t}
-                onClick={() => toggleSnpType(t)}
-                className={cn(
-                  'px-1.5 py-0.5 rounded border text-[11px] transition-colors',
-                  active
-                    ? 'border-blue-300 dark:border-blue-700 bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300'
-                    : 'border-[var(--border)] dark:border-[var(--border-strong)] hover:bg-[var(--surface-3)] dark:hover:bg-[var(--surface-2)] text-[var(--text-soft)] dark:text-[var(--text-soft)]'
+      <div className="relative flex min-h-0 flex-1">
+        <FilterRail
+          open={railOpen}
+          onClose={() => setRailOpen(false)}
+          title="Comparison filters"
+          footer={
+            <button onClick={clearAllCompareFilters} className="lims-btn lims-btn-secondary w-full !text-[11px]">
+              Clear all filters
+            </button>
+          }
+        >
+          <div id="compare-filters" role="region" aria-label="Comparison filters" className="space-y-4">
+            <FilterSection title="Rows" hint="Presence and abundance thresholds.">
+              <label className="flex items-center justify-between gap-2 text-[11px] text-[var(--text-soft)]">
+                <span>Min. samples present</span>
+                <input
+                  type="number" min={0} max={selectedSamples.length}
+                  value={minPresence}
+                  onChange={e => setMinPresence(Math.max(0, Math.min(selectedSamples.length, parseInt(e.target.value || '0', 10))))}
+                  className="lims-input !w-16 !py-1 !text-[11px] tabular-nums"
+                />
+              </label>
+              <label className="flex items-center justify-between gap-2 text-[11px] text-[var(--text-soft)]" title="Hide rows whose maximum frequency across selected samples is below this threshold">
+                <span>Min. frequency</span>
+                <input
+                  type="number" min={0} max={1} step={0.05}
+                  value={minFreq}
+                  onChange={e => setMinFreq(Math.max(0, Math.min(1, parseFloat(e.target.value || '0'))))}
+                  className="lims-input !w-16 !py-1 !text-[11px] tabular-nums"
+                />
+              </label>
+              <label className="flex items-center gap-2 text-[11px] text-[var(--text-soft)]" title="Drop mutation rows whose visible cells are all empty">
+                <input type="checkbox" checked={hideEmpty} onChange={e => setHideEmpty(e.target.checked)} className="accent-[var(--accent-500)]" />
+                Hide empty rows
+              </label>
+              <label className="flex items-center gap-2 text-[11px] text-[var(--text-soft)]" title="Drop sample columns whose every visible mutation cell has no value (useful for screening for a mutation across the full DB)">
+                <input type="checkbox" checked={hideEmptySamples} onChange={e => setHideEmptySamples(e.target.checked)} className="accent-[var(--accent-500)]" />
+                Hide empty columns
+              </label>
+            </FilterSection>
+
+            {availableSnpTypes.length > 0 && (
+              <FilterSection title="Mutation class" hint={snpTypes.size === 0 ? 'Showing all classes.' : `${snpTypes.size} class${snpTypes.size === 1 ? '' : 'es'} selected.`}>
+                <div className="flex flex-wrap gap-1">
+                  {availableSnpTypes.map(t => {
+                    const active = snpTypes.has(t);
+                    return (
+                      <button
+                        key={t}
+                        onClick={() => toggleSnpType(t)}
+                        className={cn(
+                          'rounded border px-1.5 py-0.5 text-[11px] transition-colors',
+                          active
+                            ? 'border-blue-300 bg-blue-50 text-blue-700 dark:border-blue-700 dark:bg-blue-900/30 dark:text-blue-300'
+                            : 'border-[var(--border)] text-[var(--text-soft)] hover:bg-[var(--surface-3)] dark:border-[var(--border-strong)] dark:text-[var(--text-soft)] dark:hover:bg-[var(--surface-2)]'
+                        )}
+                        title={`Filter to ${t} mutations`}
+                        aria-pressed={active}
+                      >
+                        {t}
+                      </button>
+                    );
+                  })}
+                </div>
+                {snpTypes.size > 0 && (
+                  <button onClick={() => setSnpTypes(new Set())} className="text-[10.5px] text-[var(--text-faint)] hover:text-[var(--text)]">
+                    Show all classes
+                  </button>
                 )}
-                title={`Filter to ${t} mutations`}
-              >
-                {t}
-              </button>
-            );
-          })}
-          {snpTypes.size > 0 && (
-            <button onClick={() => setSnpTypes(new Set())} className="ml-1 text-[var(--text-faint)] dark:text-[var(--text-faint)] hover:text-[var(--text)] dark:hover:text-[var(--text)]">clear</button>
-          )}
-          <span className="ml-auto text-[var(--text-faint)] dark:text-[var(--text-faint)]">
-            {snpTypes.size === 0 ? 'showing all classes' : `${snpTypes.size} class(es) selected`}
-          </span>
-        </div>
-      )}
+              </FilterSection>
+            )}
 
-      {/* Group by: ordered column-grouping levels with reorder + enable/disable */}
-      <div className="px-3 py-1.5 border-b border-[var(--border)] dark:border-[var(--border)] bg-[var(--surface-2)]/60 dark:bg-[var(--surface)]/60 flex items-center gap-1.5 text-[11px] text-[var(--text-soft)] dark:text-[var(--text-soft)] flex-wrap">
-        <span className="mr-1" title="Choose how sample columns are grouped and ordered (outermost level first).">Group columns by:</span>
-        {groupOrder.map((key, idx) => {
-          const level = GROUP_LEVEL_BY_KEY.get(key);
-          return (
-            <span
-              key={key}
-              className="inline-flex items-center gap-0.5 pl-1.5 pr-1 py-0.5 rounded border border-blue-300 dark:border-blue-700 bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300"
-            >
-              <span className="text-[10px] tabular-nums opacity-60">{idx + 1}.</span>
-              <span className="text-[11px]">{level ? level.label : key}</span>
+            <FilterSection title="Column grouping" hint="Outermost level first.">
+              <ol className="space-y-1">
+                {groupOrder.map((key, idx) => {
+                  const level = GROUP_LEVEL_BY_KEY.get(key);
+                  return (
+                    <li key={key} className="flex items-center gap-1 rounded border border-blue-300 bg-blue-50 px-1.5 py-1 text-[11px] text-blue-700 dark:border-blue-700 dark:bg-blue-900/30 dark:text-blue-300">
+                      <span className="text-[10px] tabular-nums opacity-60">{idx + 1}.</span>
+                      <span className="min-w-0 flex-1 truncate">{level ? level.label : key}</span>
+                      <button
+                        onClick={() => moveGroupLevel(key, -1)}
+                        disabled={idx === 0}
+                        className="text-blue-500 hover:text-blue-800 disabled:cursor-default disabled:opacity-30 dark:text-blue-400 dark:hover:text-blue-200"
+                        title="Move outward (higher priority)"
+                      >
+                        <ChevronUp className="h-3 w-3" />
+                      </button>
+                      <button
+                        onClick={() => moveGroupLevel(key, 1)}
+                        disabled={idx === groupOrder.length - 1}
+                        className="text-blue-500 hover:text-blue-800 disabled:cursor-default disabled:opacity-30 dark:text-blue-400 dark:hover:text-blue-200"
+                        title="Move inward (lower priority)"
+                      >
+                        <ChevronDown className="h-3 w-3" />
+                      </button>
+                      <button
+                        onClick={() => disableGroupLevel(key)}
+                        disabled={groupOrder.length <= 1}
+                        className="text-blue-400 hover:text-red-500 disabled:cursor-default disabled:opacity-30 dark:text-blue-500"
+                        title="Remove this grouping level"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </li>
+                  );
+                })}
+              </ol>
+              {disabledGroupLevels.length > 0 && (
+                <div className="flex flex-wrap gap-1">
+                  {disabledGroupLevels.map(key => {
+                    const level = GROUP_LEVEL_BY_KEY.get(key);
+                    return (
+                      <button
+                        key={key}
+                        onClick={() => enableGroupLevel(key)}
+                        className="rounded border border-[var(--border)] px-1.5 py-0.5 text-[10.5px] text-[var(--text-soft)] hover:bg-[var(--surface-3)] dark:border-[var(--border-strong)] dark:text-[var(--text-soft)] dark:hover:bg-[var(--surface-2)]"
+                        title={`Group columns by ${level ? level.label : key}`}
+                      >
+                        + {level ? level.label : key}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
               <button
-                onClick={() => moveGroupLevel(key, -1)}
-                disabled={idx === 0}
-                className="text-blue-500 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-200 disabled:opacity-30 disabled:cursor-default"
-                title="Move outward (higher priority)"
+                onClick={() => setGroupOrder(DEFAULT_GROUP_ORDER)}
+                className="text-[10.5px] text-[var(--text-faint)] hover:text-[var(--text)]"
+                title="Reset grouping to the default order"
               >
-                <ChevronUp className="w-3 h-3" />
+                Reset grouping
               </button>
+            </FilterSection>
+
+            <FilterSection title="Sort mutations">
+              <div className="flex flex-wrap gap-1">
+                <SortChip label="gene" active={sortKey === 'gene'} dir={sortDir} onClick={() => toggleSort('gene')} />
+                <SortChip label="variant" active={sortKey === 'variant'} dir={sortDir} onClick={() => toggleSort('variant')} />
+                <SortChip label="type" active={sortKey === 'type'} dir={sortDir} onClick={() => toggleSort('type')} />
+                <SortChip label="position" active={sortKey === 'position'} dir={sortDir} onClick={() => toggleSort('position')} />
+                <SortChip label="max value" active={sortKey === 'maxFreq'} dir={sortDir} onClick={() => toggleSort('maxFreq')} />
+                <SortChip label="spread" active={sortKey === 'spread'} dir={sortDir} onClick={() => toggleSort('spread')} />
+                <SortChip label="# samples present" active={sortKey === 'presence'} dir={sortDir} onClick={() => toggleSort('presence')} />
+              </div>
+              {sortKey && (
+                <button onClick={() => setSortKey(null)} className="text-[10.5px] text-[var(--text-faint)] hover:text-[var(--text)]">Unsort</button>
+              )}
+            </FilterSection>
+
+            <FilterSection title="Display" hint="Compact headers reclaim vertical room for mutation rows.">
               <button
-                onClick={() => moveGroupLevel(key, 1)}
-                disabled={idx === groupOrder.length - 1}
-                className="text-blue-500 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-200 disabled:opacity-30 disabled:cursor-default"
-                title="Move inward (lower priority)"
+                onClick={() => setCompactHeaders(c => !c)}
+                className={cn(
+                  'flex w-full items-center justify-between gap-2 rounded border px-2 py-1 text-[11px] font-medium',
+                  compactHeaders
+                    ? 'border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300'
+                    : 'border-[var(--border)] bg-[var(--surface)] text-[var(--text-soft)] hover:bg-[var(--surface-2)] dark:border-[var(--border-strong)] dark:bg-[var(--surface-2)] dark:text-[var(--text-soft)] dark:hover:bg-[var(--surface-3)]'
+                )}
+                title="Compact headers: hide the per-sample condition row to give the heatmap more vertical room. Copy-number rows stay pinned at the top."
+                aria-pressed={compactHeaders}
               >
-                <ChevronDown className="w-3 h-3" />
+                <span>Compact headers</span>
+                <span className="tabular-nums">{compactHeaders ? 'On' : 'Off'}</span>
               </button>
-              <button
-                onClick={() => disableGroupLevel(key)}
-                disabled={groupOrder.length <= 1}
-                className="text-blue-400 dark:text-blue-500 hover:text-red-500 disabled:opacity-30 disabled:cursor-default"
-                title="Remove this grouping level"
-              >
-                <X className="w-3 h-3" />
-              </button>
-            </span>
-          );
-        })}
-        {disabledGroupLevels.length > 0 && (
-          <span className="inline-flex items-center gap-1 flex-wrap">
-            <span className="ml-1 text-[var(--text-faint)] dark:text-[var(--text-faint)]">add:</span>
-            {disabledGroupLevels.map(key => {
-              const level = GROUP_LEVEL_BY_KEY.get(key);
-              return (
-                <button
-                  key={key}
-                  onClick={() => enableGroupLevel(key)}
-                  className="px-1.5 py-0.5 rounded border border-[var(--border)] dark:border-[var(--border-strong)] hover:bg-[var(--surface-3)] dark:hover:bg-[var(--surface-2)] text-[var(--text-soft)] dark:text-[var(--text-soft)] text-[11px]"
-                  title={`Group columns by ${level ? level.label : key}`}
-                >
-                  + {level ? level.label : key}
+            </FilterSection>
+
+            <FilterSection title="Legend">
+              <p className="text-[10.5px] leading-relaxed text-[var(--text-soft)]">
+                Frequency: fixed 0–100%. Copy number: row-local numeric scale. Amber outlines: provided in donor DNA, including measured zero.
+              </p>
+            </FilterSection>
+          </div>
+        </FilterRail>
+
+        <div className="flex min-w-0 flex-1 flex-col">
+          {activeCompareFilterCount > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 border-b border-[var(--border)] bg-[var(--surface-2)] px-3 py-1.5 text-[11px]" aria-label="Active comparison filters">
+              {mutFilter.trim() && (
+                <button className="lims-chip lims-chip-accent" onClick={() => setMutFilter('')} aria-label="Clear mutation search">
+                  Search: {mutFilter} <X className="h-3 w-3" aria-hidden="true" />
                 </button>
-              );
-            })}
-          </span>
-        )}
-        <button
-          onClick={() => setGroupOrder(DEFAULT_GROUP_ORDER)}
-          className="ml-1 text-[var(--text-faint)] dark:text-[var(--text-faint)] hover:text-[var(--text)] dark:hover:text-[var(--text)]"
-          title="Reset grouping to the default order"
-        >
-          reset
-        </button>
-      </div>
+              )}
+              {metricFilter !== 'all' && (
+                <button className="lims-chip lims-chip-accent" onClick={() => setMetricFilter('all')} aria-label="Clear metric filter">
+                  {metricFilter.replace('_', ' ')} <X className="h-3 w-3" aria-hidden="true" />
+                </button>
+              )}
+              {minPresence > 0 && (
+                <button className="lims-chip lims-chip-accent" onClick={() => setMinPresence(0)} aria-label="Clear minimum presence filter">
+                  Presence ≥ {minPresence} <X className="h-3 w-3" aria-hidden="true" />
+                </button>
+              )}
+              {minFreq > 0 && (
+                <button className="lims-chip lims-chip-accent" onClick={() => setMinFreq(0)} aria-label="Clear minimum frequency filter">
+                  Frequency ≥ {minFreq} <X className="h-3 w-3" aria-hidden="true" />
+                </button>
+              )}
+              {!snpTypesAreDefault && (
+                <button className="lims-chip lims-chip-accent" onClick={() => setSnpTypes(new Set(DEFAULT_SNP_TYPES))} aria-label="Reset mutation class filter">
+                  Classes: {snpTypes.size === 0 ? 'all' : snpTypes.size} <X className="h-3 w-3" aria-hidden="true" />
+                </button>
+              )}
+              {!hideEmpty && (
+                <button className="lims-chip lims-chip-accent" onClick={() => setHideEmpty(true)} aria-label="Show empty rows again">
+                  Empty rows shown <X className="h-3 w-3" aria-hidden="true" />
+                </button>
+              )}
+              {hideEmptySamples && (
+                <button className="lims-chip lims-chip-accent" onClick={() => setHideEmptySamples(false)} aria-label="Show empty columns again">
+                  Empty columns hidden <X className="h-3 w-3" aria-hidden="true" />
+                </button>
+              )}
+              {compareMutationsOnly && (
+                <button className="lims-chip lims-chip-accent" onClick={() => setCompareMutationsOnly(false)} aria-label="Show all mutations again">
+                  Checked only <X className="h-3 w-3" aria-hidden="true" />
+                </button>
+              )}
+              <button className="lims-btn lims-btn-ghost !text-[10.5px]" onClick={clearAllCompareFilters}>Clear all filters</button>
+            </div>
+          )}
 
-      {/* Sort chips */}
-      <div className="px-3 py-1.5 border-b border-[var(--border)] dark:border-[var(--border)] bg-[var(--surface-2)]/60 dark:bg-[var(--surface)]/60 flex items-center gap-1.5 text-[11px] text-[var(--text-soft)] dark:text-[var(--text-soft)] flex-wrap">
-        <span className="mr-1">Sort mutations by:</span>
-        <SortChip label="gene" active={sortKey === 'gene'} dir={sortDir} onClick={() => toggleSort('gene')} />
-        <SortChip label="variant" active={sortKey === 'variant'} dir={sortDir} onClick={() => toggleSort('variant')} />
-        <SortChip label="type" active={sortKey === 'type'} dir={sortDir} onClick={() => toggleSort('type')} />
-        <SortChip label="position" active={sortKey === 'position'} dir={sortDir} onClick={() => toggleSort('position')} />
-        <SortChip label="max value" active={sortKey === 'maxFreq'} dir={sortDir} onClick={() => toggleSort('maxFreq')} />
-        <SortChip label="spread" active={sortKey === 'spread'} dir={sortDir} onClick={() => toggleSort('spread')} />
-        <SortChip label="# samples present" active={sortKey === 'presence'} dir={sortDir} onClick={() => toggleSort('presence')} />
-        {sortKey && (
-          <button onClick={() => setSortKey(null)} className="ml-1 text-[var(--text-faint)] dark:text-[var(--text-faint)] hover:text-[var(--text)] dark:hover:text-[var(--text)]">unsort</button>
-        )}
-        <button
-          onClick={() => setCompactHeaders(c => !c)}
-          className={cn('ml-auto flex items-center gap-1 px-2 py-0.5 rounded border text-[11px] font-medium',
-            compactHeaders
-              ? 'border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300'
-              : 'border-[var(--border)] dark:border-[var(--border-strong)] bg-[var(--surface)] dark:bg-[var(--surface-2)] text-[var(--text-soft)] dark:text-[var(--text-soft)] hover:bg-[var(--surface-2)] dark:hover:bg-[var(--surface-3)]')}
-          title="Compact headers: hide the per-sample condition and growth-curve rows to give the heatmap more vertical room. Copy number rows stay pinned at the top."
-        >
-          {compactHeaders ? 'Compact headers: on' : 'Compact headers: off'}
-        </button>
-      </div>
-
-      </details>
-
-      {/* Comparison table.
-          border-separate (not border-collapse) is REQUIRED for sticky headers:
-          with border-collapse, browsers paint collapsed borders in a layer that
-          lets scrolling cell colors bleed through the 1px seams behind sticky
-          cells regardless of z-index. border-separate + spacing 0 makes every
-          sticky cell paint its own full opaque background with no seams. */}
-      <div ref={heatmapFigureRef} className="flex-1 min-h-0 overflow-auto relative" role="region" aria-label="Mutation heatmap — scroll horizontally for all samples" tabIndex={0}>
+          <div className="relative min-h-0 flex-1">
+            {/* Comparison table.
+                border-separate (not border-collapse) is REQUIRED for sticky headers:
+                with border-collapse, browsers paint collapsed borders in a layer that
+                lets scrolling cell colors bleed through the 1px seams behind sticky
+                cells regardless of z-index. border-separate + spacing 0 makes every
+                sticky cell paint its own full opaque background with no seams. */}
+            <div
+              ref={heatmapFigureRef}
+              onScroll={e => setShowScrollTop(e.currentTarget.scrollTop > 400)}
+              className="absolute inset-0 overflow-auto overscroll-contain focus:outline-none focus:ring-2 focus:ring-inset focus:ring-[var(--accent-600)]"
+              role="region"
+              aria-label="Mutation heatmap — scroll horizontally for all samples"
+              tabIndex={0}
+            >
         <table className="text-[12px] border-separate" style={{ borderSpacing: 0 }}>
           {/* Sticky top: column groups + sample info rows + growth curves */}
           <thead className="sticky top-0 z-30 bg-[var(--surface)] dark:bg-[var(--surface)]">
@@ -2704,6 +2945,18 @@ function ComparativePanel({
             })}
           </tbody>
         </table>
+            </div>
+            {showScrollTop && (
+              <button
+                onClick={() => heatmapFigureRef.current?.scrollTo({ top: 0, behavior: 'smooth' })}
+                className="absolute bottom-3 right-3 z-20 flex items-center gap-1 rounded-full border border-[var(--border-strong)] bg-[var(--surface)] px-2.5 py-1.5 text-[10.5px] font-medium text-[var(--text-soft)] shadow-md hover:bg-[var(--surface-2)] hover:text-[var(--text)]"
+                title="Scroll back to the top of the mutation list"
+              >
+                <ArrowUpToLine className="h-3.5 w-3.5" /> Top
+              </button>
+            )}
+          </div>
+        </div>
       </div>
       {detailGroup && (
         <CompareGroupDetailModal

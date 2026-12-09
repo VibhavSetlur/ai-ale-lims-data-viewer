@@ -1,0 +1,195 @@
+{
+  "datasetId": "dgoa-2026",
+  "title": "Synthetic Pathway Creation via Increased Gene Dosage",
+  "sourceDocument": "Chanty_dgoA_SUPP.pdf",
+  "generatedFrom": "Supporting information, Tables S1-S11",
+  "tables": [
+    {
+      "id": "s1",
+      "label": "Table S1 · A. baylyi strains",
+      "caption": "Acinetobacter baylyi strains used in this study, with the relevant genotype and the origin of each strain.",
+      "pages": "8-14",
+      "file": "tables/S1_strains.csv",
+      "columns": [
+        "Strain",
+        "Relevant Characteristics",
+        "Comments"
+      ],
+      "rows": 86
+    },
+    {
+      "id": "s2",
+      "label": "Table S2 · Plasmids",
+      "caption": "Plasmids used in this study.",
+      "pages": "15-17",
+      "file": "tables/S2_plasmids.csv",
+      "columns": [
+        "Plasmid",
+        "Relevant Characteristics",
+        "Source"
+      ],
+      "rows": 63
+    },
+    {
+      "id": "s3",
+      "label": "Table S3 · Oligonucleotides",
+      "caption": "Oligonucleotides used in this study.",
+      "pages": "18-19",
+      "file": "tables/S3_oligonucleotides.csv",
+      "columns": [
+        "Primer Name",
+        "Sequence (5'→3')"
+      ],
+      "rows": 150
+    },
+    {
+      "id": "s4",
+      "label": "Table S4 · dgoA alleles and protein sequences",
+      "caption": "Alleles of dgoA and the protein sequences they encode.",
+      "pages": "20-24",
+      "file": "tables/S4_dgoa_alleles.csv",
+      "columns": [
+        "Allele number and amino acid changes",
+        "Codon optimized",
+        "DNA Sequence",
+        "Amino acid sequence"
+      ],
+      "rows": 40
+    },
+    {
+      "id": "s5",
+      "label": "Table S5 · Isolation of EASy-derived mutants",
+      "caption": "Isolation of EASy-derived mutants.",
+      "pages": "25",
+      "file": "tables/S5_easy_mutants.csv",
+      "columns": [
+        "EASy ID",
+        "Amplified dgoA allele",
+        "Amplified Parent Population",
+        "Mutated DNA added during EASy",
+        "Initial Copy Number",
+        "Final Copy Number",
+        "Number of Days of Serial Transfer",
+        "Sub-Population",
+        "EASy Isolates"
+      ],
+      "rows": 20
+    },
+    {
+      "id": "s6",
+      "label": "Table S6 · Mutations identified by WGS",
+      "caption": "Mutations identified by whole-genome sequencing of the EASy isolates.",
+      "pages": "26-33",
+      "file": "tables/S6_wgs_mutations.csv",
+      "columns": [
+        "Strain",
+        "Mutated gene",
+        "Predicted gene product",
+        "Change(s) in proteins and corresponding genes",
+        "Allele number",
+        "Mutation type"
+      ],
+      "rows": 214
+    },
+    {
+      "id": "s7",
+      "label": "Table S7 · Combination of 28 mutations (ACN3758)",
+      "caption": "The 28 mutations combined in strain ACN3758.",
+      "pages": "34-35",
+      "file": "tables/S7_acn3758_mutations.csv",
+      "columns": [
+        "Mutated gene",
+        "Allele number",
+        "Predicted gene product",
+        "Change(s) in proteins and corresponding genes",
+        "Mutation type"
+      ],
+      "rows": 29
+    },
+    {
+      "id": "s8",
+      "label": "Table S8 · New DgoA variants",
+      "caption": "New DgoA variants identified in this study.",
+      "pages": "36",
+      "file": "tables/S8_dgoa_variants.csv",
+      "columns": [
+        "DgoA variant",
+        "Position 33",
+        "Position 58",
+        "Position 72",
+        "Position 75",
+        "Position 85",
+        "Position 154",
+        "Position 180",
+        "Growth phenotype of A. baylyi strain",
+        "Strain name"
+      ],
+      "rows": 18
+    },
+    {
+      "id": "s9",
+      "label": "Table S9 · DgoA changes at residues 33/85/154",
+      "caption": "DgoA changes at residues 33, 85, and 154.",
+      "pages": "37",
+      "file": "tables/S9_dgoa_residues.csv",
+      "columns": [
+        "DgoA variant",
+        "Position 33",
+        "Position 85",
+        "Position 154"
+      ],
+      "rows": 18
+    },
+    {
+      "id": "s10",
+      "label": "Table S10 · Rationally designed DgoA variants",
+      "caption": "Rationally designed DgoA variants.",
+      "pages": "38",
+      "file": "tables/S10_designed_variants.csv",
+      "columns": [
+        "Position 12",
+        "Position 33",
+        "Position 34",
+        "Position 41",
+        "Position 42",
+        "Position 58",
+        "Position 72",
+        "Position 75",
+        "Position 85",
+        "Position 154",
+        "Position 178",
+        "Position 180",
+        "Histidine tag",
+        "Variant",
+        "Strain"
+      ],
+      "rows": 22
+    },
+    {
+      "id": "s11",
+      "label": "Table S11 · Catalytic efficiency",
+      "caption": "Numerical values for catalytic efficiency.",
+      "pages": "39",
+      "file": "tables/S11_catalytic_efficiency.csv",
+      "columns": [
+        "DgoA variant",
+        "Source",
+        "E4P (mM)",
+        "Pyruvate (mM)",
+        "v (s-1)"
+      ],
+      "rows": 159
+    }
+  ],
+  "wgs": {
+    "label": "Sequenced strains",
+    "file": "tables/wgs_strains.csv",
+    "columns": [
+      "Strain",
+      "Mutations identified",
+      "Narrative"
+    ],
+    "rows": 21,
+    "narrativeUrl": "https://narrative.kbase.us/narrative/275692#"
+  }
+}

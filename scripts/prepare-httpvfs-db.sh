@@ -18,7 +18,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-SRC="${SRC:-data/lims_indexed.db}"
+SRC="${SRC:-data/full/lims_indexed.db}"
 DBDIR="${DBDIR:-public/db}"
 PAGE_SIZE="${PAGE_SIZE:-65536}"   # 64KB pages: far fewer range requests for big scans
 
