@@ -27,11 +27,17 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 
 const BASE = process.env.BASE || 'http://localhost:3457';
+const PROFILE = (process.env.PROFILE || 'full').toLowerCase();
+if (PROFILE !== 'full' && PROFILE !== 'public') {
+  throw new Error(`PROFILE must be 'full' or 'public', got: ${PROFILE}`);
+}
+const IS_FULL = PROFILE === 'full';
+// Full bakes need the ops token so the snapshot server authorizes the full
+// profile. The public profile is unauthenticated by design and needs nothing.
 const INTERNAL_TOKEN = process.env.AIALE_INTERNAL_FULL_TOKEN || '';
 const OUT = path.resolve(process.cwd(), process.env.OUT || 'public/data');
 const DBDIR = path.resolve(process.cwd(), process.env.DBDIR || 'public/db');
 const SOURCE_DB = path.resolve(process.cwd(), process.env.SRC || 'data/full/lims_indexed.db');
-const PROFILE = process.env.PROFILE || 'unspecified';
 const TARGET = process.env.TARGET || 'unspecified';
 const ROOT_PATH = process.env.ROOT_PATH || '';
 const UPSTREAM_SOURCE = process.env.UPSTREAM_SOURCE || SOURCE_DB;
@@ -72,8 +78,8 @@ const selectedTargets = requestedTargets.length > 0
   ? requestedTargets.map(key => targetByKey.get(key))
   : curatedTargets;
 
-function fullProfileUrl(endpoint) {
-  return `${endpoint}${endpoint.includes('?') ? '&' : '?'}profile=full`;
+function profileUrl(endpoint) {
+  return `${endpoint}${endpoint.includes('?') ? '&' : '?'}profile=${PROFILE}`;
 }
 
 async function fetchJson(url) {
@@ -82,11 +88,10 @@ async function fetchJson(url) {
   try {
     // Baking is a build/ops full-data read: public-default requests would
     // otherwise silently bake the trimmed database.
-    const res = await fetch(BASE + fullProfileUrl(url), {
-      headers: {
-        accept: 'application/json',
-        'x-aiale-internal-token': INTERNAL_TOKEN,
-      },
+    const headers = { accept: 'application/json' };
+    if (IS_FULL) headers['x-aiale-internal-token'] = INTERNAL_TOKEN;
+    const res = await fetch(BASE + profileUrl(url), {
+      headers,
       signal: controller.signal,
     });
     if (!res.ok) throw new Error(`${url} -> HTTP ${res.status}`);
@@ -114,8 +119,8 @@ async function mapWithConcurrency(items, worker, limit) {
 }
 
 async function main() {
-  if (!INTERNAL_TOKEN) {
-    throw new Error('AIALE_INTERNAL_FULL_TOKEN is required to bake profile=full data; refusing to bake the public profile');
+  if (IS_FULL && !INTERNAL_TOKEN) {
+    throw new Error('AIALE_INTERNAL_FULL_TOKEN is required to bake profile=full data; set PROFILE=public to bake the public snapshot');
   }
   const [source, sourceStats] = await Promise.all([readFile(SOURCE_DB), stat(SOURCE_DB)]);
   const sourceSha256 = createHash('sha256').update(source).digest('hex');
@@ -176,7 +181,7 @@ async function main() {
     }
     bakeTargets.push(t);
   }
-  console.log(`baking ${bakeTargets.length} artifacts with concurrency=${CONCURRENCY}, timeout=${REQUEST_TIMEOUT_MS}ms`);
+  console.log(`baking profile=${PROFILE}: ${bakeTargets.length} artifacts with concurrency=${CONCURRENCY}, timeout=${REQUEST_TIMEOUT_MS}ms`);
   const baked = await mapWithConcurrency(bakeTargets, async (t) => {
     const started = Date.now();
     process.stdout.write(`baking ${t.key} ... `);

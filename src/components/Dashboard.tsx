@@ -60,7 +60,10 @@ const ACTIVE_VIEW_KEY = 'lims:activeView';
  * mode badge flip between the public and full projections. Production builds
  * keep the server-driven auto-full behavior.
  */
-const DEV_MODE_SWITCH = process.env.NODE_ENV === 'development' && !IS_STATIC;
+// Interactive mode badge (five clicks toggles public/full). Enabled in static
+// builds (both snapshots ship in the bundle) and in development; in server
+// production the badge stays read-only until the dev mode is enabled there.
+const MODE_SWITCH = IS_STATIC || process.env.NODE_ENV === 'development';
 
 const MutationExplorer = dynamic(() => import('./MutationExplorer'), { ssr: false, loading: () => <div className="p-4 text-sm text-[var(--text-soft)]">Loading Mutation Explorer…</div> });
 const ProjectOverview = dynamic(() => import('./projectInfo/ProjectOverview'), { ssr: false });
@@ -81,7 +84,7 @@ interface MirrorInfo {
 interface ManifestInfo {
   generatedAt?: string;
   source?: string;
-  profile?: 'trimmed' | 'full';
+  profile?: 'trimmed' | 'public' | 'full';
   snapshot?: {
     path?: string;
     at?: string;
@@ -206,6 +209,8 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
       const previous = dataModeRef.current;
       dataModeRef.current = next;
       setMode(next);
+      setManifestInfo(null);
+      setManifestError(false);
       if (previous === next) return;
       setDataModeEpoch(epoch => epoch + 1);
       resetTableInventory();
@@ -227,8 +232,8 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
       // Developer builds start public and only enter full when the header
       // badge asks for it; production keeps the server-driven auto-full path.
       // Revalidations preserve whichever projection is already active.
-      const forceFull = DEV_MODE_SWITCH && getDataMode() === 'full';
-      const activateFull = DEV_MODE_SWITCH ? false : session.status === 'approved';
+      const forceFull = MODE_SWITCH && getDataMode() === 'full';
+      const activateFull = MODE_SWITCH ? false : session.status === 'approved';
       applyViewerSession(session, { activateFull, forceFull });
       // Keep mode and session in the same render so full starts without a
       // public data request/flash.
@@ -248,10 +253,10 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
     }
   }, []);
 
-  // Development-only: switch to the full LIMS profile. Used by the five-click
+  // Mode switch: engage the full LIMS profile. Used by the five-click
   // badge and by the "Load full data" action on assay-unavailable pages.
   const requestFullData = useCallback(() => {
-    if (!DEV_MODE_SWITCH) return;
+    if (!MODE_SWITCH) return;
     const session = viewerSession === 'checking' ? { status: 'anonymous' as const } : viewerSession;
     applyViewerSession(session, { forceFull: true });
   }, [viewerSession]);
@@ -259,7 +264,7 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
   // Developer-only: five consecutive clicks on the header mode badge switch
   // between the public and full data projections.
   const handleModeBadgeClick = useCallback(() => {
-    if (!DEV_MODE_SWITCH) return;
+    if (!MODE_SWITCH) return;
     const now = Date.now();
     const clicks = modeClickRef.current;
     if (now - clicks.last > 1500) clicks.count = 0;
@@ -322,7 +327,9 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
       }
     } catch {}
   }, []);
-  const manifestUrl = useMemo(() => `${BASE_PATH}/data/manifest.json`, []);
+  // Static builds bake two snapshots (data/ = public trim, data-full/ = full);
+  // the manifest and the snapshot the page reads both follow the mode badge.
+  const manifestUrl = useMemo(() => `${BASE_PATH}/${dataMode === 'full' ? 'data-full' : 'data'}/manifest.json`, [dataMode]);
 
   // Help system: Guide (how-do-I + prompt builder), full Help center, and the
   // Changelog. All live at the Dashboard level so they can navigate across both
@@ -683,15 +690,15 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
 
   const session = viewerSession === 'checking' ? null : viewerSession;
   const fullActive = dataMode === 'full';
-  const fullAvailable = DEV_MODE_SWITCH && session?.status === 'approved';
-  const devToggleHint = DEV_MODE_SWITCH
+  const fullAvailable = MODE_SWITCH && (IS_STATIC || session?.status === 'approved');
+  const modeToggleHint = MODE_SWITCH
     ? fullActive
       ? ' (five clicks for public)'
       : ' (five clicks for full)'
     : '';
   const authBadgeLabel = IS_STATIC
-    ? 'Public · static snapshot'
-    : DEV_MODE_SWITCH
+    ? fullActive ? 'Full · static snapshot' : 'Public · static snapshot'
+    : MODE_SWITCH
       ? (fullActive ? 'Full' : 'Public')
       : fullActive && session?.status === 'approved'
         ? `Full · ${session.user}${session.actor === 'dev' ? ' (dev)' : ''}`
@@ -703,18 +710,20 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
               ? 'Public · auth unavailable'
               : 'Public';
   const authBadgeTitle = IS_STATIC
-    ? 'Static build — public prebaked data only'
+    ? fullActive
+      ? 'Full dataset baked into this static site (five clicks for public)'
+      : 'Public trimmed snapshot baked into this static site (five clicks for full)'
     : fullActive && session?.status === 'approved'
-      ? `Full view — ${session.user} (${session.actor}) authorized by the server${devToggleHint}`
+      ? `Full view — ${session.user} (${session.actor}) authorized by the server${modeToggleHint}`
       : fullActive
-        ? `Full view${devToggleHint}`
+        ? `Full view${modeToggleHint}`
         : session?.status === 'authenticated-unapproved'
-          ? `Signed in as ${session.user} — not approved for full view${devToggleHint}`
+          ? `Signed in as ${session.user} — not approved for full view${modeToggleHint}`
           : session?.status === 'unavailable'
-            ? `Sign-in service unavailable — showing public data${devToggleHint}`
+            ? `Sign-in service unavailable — showing public data${modeToggleHint}`
             : fullAvailable
-              ? `Public view — full access is available${devToggleHint}`
-              : `Not signed in — public view${devToggleHint}`;
+              ? `Public view — full access is available${modeToggleHint}`
+              : `Not signed in — public view${modeToggleHint}`;
 
   // Neutral session-resolution surface: no data requests or data workspaces
   // mount until the server has answered.
@@ -744,21 +753,20 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
         </div>
 
         <div className="flex items-center gap-2 flex-shrink-0">
-          {/* Auth/data badge. In development, five consecutive clicks switch
-              between the public and full projections. */}
+          {/* Auth/data badge. In static builds and development, five consecutive clicks switch between the public (trim) and full projections. */}
           <span
-            role={DEV_MODE_SWITCH ? 'button' : 'status'}
-            aria-live={DEV_MODE_SWITCH ? undefined : 'polite'}
-            tabIndex={DEV_MODE_SWITCH ? 0 : undefined}
-            onClick={DEV_MODE_SWITCH ? handleModeBadgeClick : undefined}
-            onKeyDown={DEV_MODE_SWITCH ? (event) => {
+            role={MODE_SWITCH ? 'button' : 'status'}
+            aria-live={MODE_SWITCH ? undefined : 'polite'}
+            tabIndex={MODE_SWITCH ? 0 : undefined}
+            onClick={MODE_SWITCH ? handleModeBadgeClick : undefined}
+            onKeyDown={MODE_SWITCH ? (event) => {
               if (event.key === 'Enter' || event.key === ' ') {
                 event.preventDefault();
                 handleModeBadgeClick();
               }
             } : undefined}
-            aria-label={DEV_MODE_SWITCH ? `${authBadgeLabel} data view` : undefined}
-            className={cn('lims-toolbtn', DEV_MODE_SWITCH ? 'cursor-pointer select-none' : 'cursor-default')}
+            aria-label={MODE_SWITCH ? `${authBadgeLabel} data view` : undefined}
+            className={cn('lims-toolbtn', MODE_SWITCH ? 'cursor-pointer select-none' : 'cursor-default')}
             data-mode={dataMode}
             title={authBadgeTitle}
           >
@@ -786,11 +794,11 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
                 <div className="lims-label mb-1">View mode</div>
                 <div className="flex items-center gap-2 mb-1">
                   <span className="lims-chip lims-chip-accent" data-mode={dataMode}>{dataMode === 'full' ? 'Full' : 'Public'}</span>
-                  <span className="text-[var(--text-soft)]">{dataMode === 'full' ? 'Live LIMS database via /api/*' : 'Prebaked public snapshot (data/*.json)'}</span>
+                  <span className="text-[var(--text-soft)]">{IS_STATIC ? (dataMode === 'full' ? 'Prebaked full snapshot (data-full/*.json)' : 'Prebaked public snapshot (data/*.json)') : (dataMode === 'full' ? 'Live LIMS database via /api/*' : 'Live public database via /api/*')}</span>
                 </div>
                 <p className="text-[11px] text-[var(--text-soft)]">
                   {IS_STATIC
-                    ? 'Static build — public data only.'
+                    ? 'Static build — ships both snapshots; the badge switches between them (no server, no sign-in).'
                     : session?.status === 'approved'
                       ? `Full view active for ${session.user} (${session.actor}).`
                       : session?.status === 'authenticated-unapproved'
@@ -1043,7 +1051,7 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
         <div className="flex-1 min-w-0 p-3 flex flex-col overflow-hidden bg-[var(--surface-2)] relative">
           <div className="flex-1 min-h-0">
             {activeView.startsWith('viewer:') ? (
-              <MutationExplorer key={`${mutationExplorerEpoch}:${dataModeEpoch}`} dataModeEpoch={dataModeEpoch} initialTab={mutationTab} showInternalTabs={false} onRequestFullData={DEV_MODE_SWITCH ? requestFullData : undefined} />
+              <MutationExplorer key={`${mutationExplorerEpoch}:${dataModeEpoch}`} dataModeEpoch={dataModeEpoch} initialTab={mutationTab} showInternalTabs={false} onRequestFullData={MODE_SWITCH ? requestFullData : undefined} />
             ) : activeView === 'plateDesign' && PlateDesignWorkspace ? <PlateDesignWorkspace key={`plate:${dataModeEpoch}`} />
               : activeView === 'projectOverview' ? <ProjectOverview />
               : activeView === 'projectTeam' ? <ProjectTeam />
@@ -1056,9 +1064,7 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
                   tablesLoading={tablesLoading}
                   dbConnected={dbConnected}
                   dataModeEpoch={dataModeEpoch}
-                  profileLabel={IS_STATIC
-                    ? manifestInfo?.profile === 'full' ? 'Full data' : 'Public data'
-                    : dataMode === 'full' ? 'Full data' : 'Public data'}
+                  profileLabel={dataMode === 'full' ? 'Full data' : 'Public data'}
                 />
               )}
           </div>
@@ -1115,6 +1121,7 @@ export default function Dashboard({ initialTables, buildInfo }: DashboardProps) 
                         <span className="text-[var(--text-soft)]">SHA-256</span><span className="break-all">{manifestInfo.snapshot?.sha256 || 'not recorded'}</span>
                         <span className="text-[var(--text-soft)]">Bytes</span><span>{manifestInfo.snapshot?.bytes?.toLocaleString() || 'not recorded'}</span>
                         <span className="text-[var(--text-soft)]">Source</span><span className="break-all">{manifestInfo.source || 'not recorded'}</span>
+                        <span className="text-[var(--text-soft)]">Profile</span><span>{manifestInfo.profile || 'not recorded'}</span>
                         <span className="text-[var(--text-soft)]">Files</span><span>{Object.keys(manifestFiles).length}</span>
                         <span className="text-[var(--text-soft)]">Table counts</span><span className="break-all">{manifestInfo.snapshot?.tableCounts ? Object.entries(manifestInfo.snapshot.tableCounts).map(([table, count]) => `${table}: ${count.toLocaleString()}`).join(', ') : 'not recorded'}</span>
                         <span className="text-[var(--text-soft)]">mutations__all</span><span className="break-all">{manifestFiles.mutations__all?.gz || manifestFiles.mutations__all?.file || 'not present'}</span>

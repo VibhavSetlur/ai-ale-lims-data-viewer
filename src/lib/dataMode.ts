@@ -6,8 +6,10 @@
  *    carries `?profile=public`, so the server reads the trimmed public database
  *    (SQLITE_PATH_PUBLIC). In a static build the prebaked public snapshot is
  *    served through dataSource.
- *  - 'full' — the private full LIMS mirror through the default /api routes.
- *    It is entered only when the server reports an approved viewer session.
+ *  - 'full' — the private full LIMS mirror through the default /api routes
+ *    when the server reports an approved viewer session. Static builds also
+ *    ship the full snapshot and honor the header's five-click switch; there is
+ *    no server session there, only the baked public/full snapshots.
  *
  * There is no manual username/password mode and no localStorage persistence.
  * The server owns KBase identity, approval, and full-data authorization; this
@@ -17,7 +19,7 @@
  * withRequestProfile(), which reads `?profile=public` and selects the matching
  * SQLite file for the whole request.
  */
-import { fetchData, IS_STATIC, BASE_PATH } from './dataSource';
+import { fetchData, IS_STATIC, BASE_PATH, setStaticDataMode } from './dataSource';
 import type { ViewerSession } from './viewerSession';
 
 export type DataMode = 'trim' | 'full';
@@ -78,25 +80,34 @@ export interface ApplyViewerSessionOptions {
 }
 
 /**
- * Apply the server-resolved viewer session to local mode. Approved sessions
+ * Apply the resolved viewer session to local mode. Approved sessions
  * enter full mode by default; pass `activateFull: false` to keep the public
  * projection while still recording the approved user. `forceFull` is the
- * development-only escape hatch used by the header's five-click switch.
- * Every other state (and every static build) is public. A single change event
- * fires only when the mode or approved user changes.
+ * development/static escape hatch used by the header's five-click switch.
+ *
+ * In static builds there is no server session: `IS_STATIC` builds also ship
+ * the full snapshot, and `forceFull` is honored so the five-click badge can
+ * flip between the baked public and full snapshots. Every other state is
+ * public. A single change event fires only when the mode or approved user
+ * changes.
  */
 export function applyViewerSession(
   session: ViewerSession,
   options: ApplyViewerSessionOptions = {},
 ): void {
   const approved = !IS_STATIC && session.status === 'approved';
-  const activateFull = !IS_STATIC
-    && (options.forceFull === true || (approved && options.activateFull !== false));
+  const activateFull = IS_STATIC
+    ? options.forceFull === true
+    : (options.forceFull === true || (approved && options.activateFull !== false));
   const nextMode: DataMode = activateFull ? 'full' : 'trim';
   const nextUser = approved ? session.user : null;
-  if (currentMode === nextMode && currentApprovedUser === nextUser) return;
+  if (currentMode === nextMode && currentApprovedUser === nextUser) {
+    if (IS_STATIC) setStaticDataMode(nextMode);
+    return;
+  }
   currentMode = nextMode;
   currentApprovedUser = nextUser;
+  if (IS_STATIC) setStaticDataMode(nextMode);
   dispatchModeEvent();
 }
 

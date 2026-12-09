@@ -10,7 +10,7 @@
  *
  * Server mode never imports this (DataTable calls the live /api/data route).
  */
-import { BASE_PATH } from './dataSource';
+import { BASE_PATH, getStaticDataMode, type StaticDataMode } from './dataSource';
 
 type WorkerHttpvfs = {
   db: {
@@ -19,15 +19,20 @@ type WorkerHttpvfs = {
   };
 };
 
-let dbPromise: Promise<WorkerHttpvfs> | null = null;
+// One worker per baked snapshot (public/db for trim, public/db-full for full).
+// The static build ships both; the active mode (5-click badge) picks which one
+// the raw table browser queries.
+const dbPromises = new Map<StaticDataMode, Promise<WorkerHttpvfs>>();
 
 async function getDb(): Promise<WorkerHttpvfs> {
+  const mode = getStaticDataMode();
+  let dbPromise = dbPromises.get(mode);
   if (!dbPromise) {
     dbPromise = (async () => {
       // Imported dynamically so this heavy module + wasm only load when the user
       // actually opens the Database Tables browser, not on first paint.
       const { createDbWorker } = await import('sql.js-httpvfs');
-      const base = `${BASE_PATH}/db`;
+      const base = `${BASE_PATH}/${mode === 'full' ? 'db-full' : 'db'}`;
       const response = await fetch(`${base}/config.json`, { cache: 'no-store' });
       if (!response.ok) throw new Error(`HTTPVFS config -> HTTP ${response.status}`);
       const config = await response.json() as {
@@ -49,6 +54,8 @@ async function getDb(): Promise<WorkerHttpvfs> {
       );
       return worker as unknown as WorkerHttpvfs;
     })();
+    dbPromises.set(mode, dbPromise);
+    dbPromise.catch(() => dbPromises.delete(mode));
   }
   return dbPromise;
 }
