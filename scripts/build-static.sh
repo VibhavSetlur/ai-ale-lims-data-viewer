@@ -58,6 +58,8 @@ DEPLOYMENT_CHANNEL="$EXPECTED_CHANNEL"
 DEPLOYMENT_BRANCH="$EXPECTED_BRANCH"
 API_DIR="src/app/api"
 API_STASH=".api_stash_$$"
+INSTRUMENTATION_FILE="src/instrumentation.ts"
+INSTRUMENTATION_STASH=".instrumentation_stash_$$.ts"
 
 if [ ! -f public/data/manifest.json ]; then
   echo "WARNING: public/data/manifest.json missing. Run 'node scripts/prebake.mjs' first" >&2
@@ -65,6 +67,10 @@ if [ ! -f public/data/manifest.json ]; then
 fi
 
 restore() {
+  if [ -f "$INSTRUMENTATION_STASH" ]; then
+    mv "$INSTRUMENTATION_STASH" "$INSTRUMENTATION_FILE"
+    echo "restored $INSTRUMENTATION_FILE"
+  fi
   if [ -d "$API_STASH" ]; then
     rm -rf "$API_DIR"
     mv "$API_STASH" "$API_DIR"
@@ -82,6 +88,12 @@ trap restore EXIT
 
 echo "stashing $API_DIR (route handlers can't be static-exported) ..."
 mv "$API_DIR" "$API_STASH"
+# The server-side payload warm-up imports the route handlers; it has no meaning
+# (and no routes to warm) in a static export, so stash it for the build too.
+if [ -f "$INSTRUMENTATION_FILE" ]; then
+  mv "$INSTRUMENTATION_FILE" "$INSTRUMENTATION_STASH"
+  echo "stashed $INSTRUMENTATION_FILE (server-only warm-up)"
+fi
 
 echo "building static export  basePath=$BASE_PATH channel=$DEPLOYMENT_CHANNEL version=$VIEWER_VERSION commit=$GIT_COMMIT ..."
 STATIC_EXPORT=1 \
