@@ -92,6 +92,24 @@ function sampleReferences(s: MutationSample, registryReferences?: Record<string,
   return sampleRuns(s).map(r => registryReferences?.[r] ?? r);
 }
 
+// Issue #25: each matrix column shows data from exactly ONE run — the run the
+// mutations in it were called with (the registry-scoped/dominant breseq_registry_id).
+function columnRun(s: MutationSample): string | null {
+  return s.breseq_registry_id ?? s.breseq_registry_ids?.[0] ?? null;
+}
+
+// Short label for tight header cells: 'breseq_483a96084b' -> '483a96084b'.
+function shortRunId(run: string | null): string {
+  if (!run) return '—';
+  return run.replace(/^breseq_/i, '');
+}
+
+// Basename of a reference-genome path ('/path/to/ADP1_Neidle_CDM.gbk' -> 'ADP1_Neidle_CDM.gbk').
+function refBasename(ref: string): string {
+  const base = ref.split('/').pop();
+  return base && base.length > 0 ? base : ref;
+}
+
 // Rich structural detail for the Comparative-view mutation popup. Mirrors the
 // MutationDetail shape the /api/mutations route already attaches to each row.
 // Every field is optional: different sample groups can be on different reference
@@ -949,6 +967,7 @@ export default function MutationExplorer({ initialTab, showInternalTabs = true, 
             onJumpToSelection={() => setTab('samples')}
             loading={loading}
             forceMetric={forceMetric}
+            registryReferences={data?.registryReferences}
           />
         </div>
         )}
@@ -1844,12 +1863,13 @@ type SortKey = 'gene' | 'variant' | 'type' | 'position' | 'maxFreq' | 'spread' |
 type SortDir = 'asc' | 'desc';
 
 function ComparativePanel({
-  samples, mutations, selected, setSelected, onJumpToSelection, loading, forceMetric,
+  samples, mutations, selected, setSelected, onJumpToSelection, loading, forceMetric, registryReferences,
 }: {
   samples: MutationSample[]; mutations: MutationRow[];
   selected: Set<string>; setSelected: (s: Set<string>) => void;
   onJumpToSelection: () => void; loading: boolean;
   forceMetric?: { metric: 'copy_number'; nonce: number } | null;
+  registryReferences?: Record<string, string | null>;
 }) {
   const [mutFilter, setMutFilter] = useState('');
   const [metricFilter, setMetricFilter] = useState<'all' | 'frequency' | 'copy_number'>('all');
@@ -2155,6 +2175,28 @@ function ComparativePanel({
       renderedMutations.some(m => typeof m.values[s.id] === 'number')
     );
   }, [selectedSamples, renderedMutations, hideEmptySamples]);
+
+  // Issue #25: which run does each visible column actually show, and do those
+  // runs span multiple references? The matrix renders columnRun(s) per column, so
+  // when these disagree across columns the view is a cross-run (possibly
+  // cross-reference) comparison and must say so.
+  const mixedRun = useMemo(() => {
+    const refs = registryReferences;
+    const byRun = new Map<string, { ref: string | null; count: number }>();
+    for (const s of visibleSamples) {
+      const run = columnRun(s);
+      if (!run) continue;
+      const entry = byRun.get(run) ?? { ref: refs?.[run] ?? null, count: 0 };
+      entry.count += 1;
+      byRun.set(run, entry);
+    }
+    const runs = [...byRun.entries()].map(([run, v]) => ({ run, ...v }));
+    const distinctRefs = new Set(runs.map(r => r.ref ?? '(reference unknown)'));
+    return { runs, distinctRefs: distinctRefs.size, refsDiffer: distinctRefs.size > 1 };
+  }, [visibleSamples, registryReferences]);
+  const runWarningKey = mixedRun.runs.map(r => r.run).sort().join('|');
+  const [runWarningDismissed, setRunWarningDismissed] = useState<string | null>(null);
+  const showRunWarning = mixedRun.runs.length > 1 && runWarningDismissed !== runWarningKey;
 
   const hiddenSampleCount = selectedSamples.length - visibleSamples.length;
 
@@ -2696,6 +2738,43 @@ function ComparativePanel({
         <table className="text-[12px] border-separate" style={{ borderSpacing: 0 }}>
           {/* Sticky top: column groups + sample info rows + growth curves */}
           <thead className="sticky top-0 z-30 bg-[var(--surface)] dark:bg-[var(--surface)]">
+            {showRunWarning && (
+              <tr>
+                <th colSpan={visibleSamples.length + 1} className="sticky left-0 z-40 bg-amber-50 dark:bg-amber-950 border-b-2 border-amber-300 dark:border-amber-700 px-3 py-1.5 text-left">
+                  <div role="alert" className="flex items-start gap-2 text-[11px] leading-snug text-amber-900 dark:text-amber-200">
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+                    <div className="min-w-0">
+                      <div className="font-semibold">
+                        {mixedRun.refsDiffer
+                          ? 'These columns were called against DIFFERENT reference genomes — mutation calls are not comparable across them.'
+                          : 'These columns show mutations from different breseq runs.'}
+                      </div>
+                      <div className="mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5 font-mono text-[10px]">
+                        {mixedRun.runs.map(r => (
+                          <span key={r.run} title={`${r.run} — reference: ${r.ref ?? 'unknown'}`}>
+                            {shortRunId(r.run)} → {r.ref ? refBasename(r.ref) : 'reference unknown'} ({r.count} col{r.count === 1 ? '' : 's'})
+                          </span>
+                        ))}
+                      </div>
+                      <div className="mt-0.5">
+                        {mixedRun.refsDiffer
+                          ? 'Select samples from a single breseq run (use the Registry selector or Sample Selection) before comparing allele calls across columns.'
+                          : 'Calls come from different runs of breseq — treat cross-column differences with care, or pin one run with the Registry selector.'}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setRunWarningDismissed(runWarningKey)}
+                      className="ml-auto shrink-0 rounded p-0.5 hover:bg-amber-100 dark:hover:bg-amber-900"
+                      aria-label="Dismiss mixed breseq run warning"
+                      title="Dismiss"
+                    >
+                      <X className="w-4 h-4" aria-hidden="true" />
+                    </button>
+                  </div>
+                </th>
+              </tr>
+            )}
             {/* Grouping bands: one row per enabled grouping level (outermost first).
                 Compact mode shows ONLY the outermost band to reclaim vertical space. */}
             {(compactHeaders ? columnBands.slice(0, 1) : columnBands).map((band, bandIdx) => (
@@ -2766,16 +2845,38 @@ function ComparativePanel({
                 </th>
               ))}
             </tr>
-            {/* Breseq registry */}
+            {/* Breseq run — exactly ONE run per column: the run whose calls are shown. */}
             <tr>
-              <th className="sticky left-0 z-40 bg-[var(--surface)] dark:bg-[var(--surface)] border-b border-r border-[var(--border)] dark:border-[var(--border)] px-2 py-1 text-left text-[10px] uppercase tracking-wider text-[var(--text-soft)] dark:text-[var(--text-soft)]">
+              <th className="sticky left-0 z-40 bg-[var(--surface)] dark:bg-[var(--surface)] border-b border-r border-[var(--border)] dark:border-[var(--border)] px-2 py-1 text-left text-[10px] uppercase tracking-wider text-[var(--text-soft)] dark:text-[var(--text-soft)]" title="The single breseq run whose calls are shown for this column (registry-scoped dominant run)">
                 Breseq run
               </th>
-              {visibleSamples.map(s => (
-                <th key={s.id} className="border-b border-l border-[var(--border)] dark:border-[var(--border)] px-1.5 py-1 text-[10.5px] font-mono font-normal text-[var(--text-soft)] dark:text-[var(--text-soft)] text-center bg-[var(--surface)] dark:bg-[var(--surface)] whitespace-nowrap">
-                  {sampleRuns(s).join(', ')}
-                </th>
-              ))}
+              {visibleSamples.map(s => {
+                const run = columnRun(s);
+                const others = sampleRuns(s).length - (run ? 1 : 0);
+                return (
+                  <th key={s.id} className="border-b border-l border-[var(--border)] dark:border-[var(--border)] px-1.5 py-1 text-[10.5px] font-mono font-medium text-[var(--text)] dark:text-[var(--text)] text-center bg-[var(--surface)] dark:bg-[var(--surface)] whitespace-nowrap"
+                      title={run ? `${run}${others > 0 ? `\nThis sample also has calls in ${others} other run${others === 1 ? '' : 's'}: ${sampleRuns(s).filter(r => r !== run).join(', ')}` : ''}` : 'No breseq run recorded for this sample'}>
+                    {shortRunId(run)}
+                    {others > 0 && <span className="ml-1 align-super text-[8px] font-normal text-[var(--text-faint)] dark:text-[var(--text-faint)]" title={`${others} other run(s) available for this sample`}>+{others}</span>}
+                  </th>
+                );
+              })}
+            </tr>
+            {/* Reference genome for the run shown above (gh issue #25) */}
+            <tr>
+              <th className="sticky left-0 z-40 bg-[var(--surface)] dark:bg-[var(--surface)] border-b border-r border-[var(--border)] dark:border-[var(--border)] px-2 py-1 text-left text-[10px] uppercase tracking-wider text-[var(--text-soft)] dark:text-[var(--text-soft)]" title="Reference genome of the breseq run shown in this column (Breseq_registry.reference)">
+                Reference
+              </th>
+              {visibleSamples.map(s => {
+                const run = columnRun(s);
+                const ref = run ? registryReferences?.[run] ?? null : null;
+                return (
+                  <th key={s.id} className="border-b border-l border-[var(--border)] dark:border-[var(--border)] px-1.5 py-1 text-[10px] font-mono font-normal text-[var(--text-soft)] dark:text-[var(--text-soft)] text-center bg-[var(--surface)] dark:bg-[var(--surface)] max-w-[140px] truncate"
+                      title={ref ? `${ref}\n(reference for ${run})` : `Reference unknown for ${run ?? 'this sample'}`}>
+                    {ref ? refBasename(ref) : '—'}
+                  </th>
+                );
+              })}
             </tr>
             {/* Condition (hidden in compact mode) */}
             {!compactHeaders && (
